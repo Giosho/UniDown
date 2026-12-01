@@ -1,0 +1,234 @@
+<Window x:Class="UniDown.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="UniDown" Height="680" Width="940" MinWidth="720" MinHeight="520"
+        Background="{DynamicResource BgBrush}"
+        FontFamily="Segoe UI Variable Text, Segoe UI">
+
+    <Window.InputBindings>
+        <KeyBinding Key="F5" Command="{Binding ToggleConsoleMenuCommand}"/>
+    </Window.InputBindings>
+
+    <Grid Margin="24,18,24,14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- ===================== HEADER ===================== -->
+        <DockPanel Grid.Row="0" Margin="0,0,0,18" LastChildFill="False">
+            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="UniDown" FontSize="26" FontWeight="Bold"/>
+                <Border x:Name="ToolsChip" CornerRadius="10" Padding="10,3" Margin="14,4,0,0"
+                        Background="{DynamicResource SurfaceBrush}"
+                        BorderBrush="{DynamicResource BorderBrushX}" BorderThickness="1"
+                        VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                        <Ellipse x:Name="ToolsDot" Width="8" Height="8" Margin="0,0,7,0"
+                                 Fill="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="ToolsText" Text="Checking tools..." FontSize="12"
+                                   Foreground="{DynamicResource MutedBrush}"/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="ConsoleMenuItem" Content="Console" Style="{StaticResource GhostBtn}"
+                        Visibility="Collapsed" Click="OpenConsoleWindow_Click"/>
+                <Button Content="Update tools" Style="{StaticResource GhostBtn}" Click="UpdateTools_Click"
+                        ToolTip="Force-check yt-dlp, ffmpeg and aria2c (this also happens automatically)"/>
+                <Button Content="Save folder" Style="{StaticResource GhostBtn}" Click="Settings_Click"/>
+                <Button Content="Theme" Style="{StaticResource GhostBtn}" Click="ToggleTheme_Click"/>
+                <Button Content="?" Style="{StaticResource GhostBtn}" Click="About_Click"/>
+            </StackPanel>
+        </DockPanel>
+
+        <!-- ===================== INPUT ===================== -->
+        <StackPanel Grid.Row="1" Margin="0,0,0,18">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <Grid>
+                    <TextBox x:Name="UrlBox" Height="46" Style="{StaticResource Input}"
+                             VerticalContentAlignment="Center"
+                             KeyDown="UrlBox_KeyDown"/>
+                    <TextBlock Text="Paste a YouTube (or any) link and press Enter"
+                               IsHitTestVisible="False" Margin="15,0,0,0"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource MutedBrush}">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Text, ElementName=UrlBox}" Value="">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </Grid>
+
+                <Button Grid.Column="1" Content="Download" Height="46" MinWidth="130" Margin="10,0,0,0"
+                        Style="{StaticResource AccentBtn}" FontSize="14" Click="Download_Click"/>
+            </Grid>
+
+            <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                <TextBlock Text="Format" VerticalAlignment="Center" Margin="2,0,12,0"
+                           Foreground="{DynamicResource MutedBrush}"/>
+                <RadioButton x:Name="FmtMp3" Content="MP3" GroupName="fmt" IsChecked="True" Style="{StaticResource Pill}"/>
+                <RadioButton x:Name="FmtMp4" Content="MP4" GroupName="fmt" Style="{StaticResource Pill}"/>
+                <RadioButton x:Name="FmtWav" Content="WAV" GroupName="fmt" Style="{StaticResource Pill}"/>
+                <RadioButton x:Name="FmtM4a" Content="M4A" GroupName="fmt" Style="{StaticResource Pill}"/>
+            </StackPanel>
+        </StackPanel>
+
+        <!-- ===================== ACTIVE DOWNLOADS ===================== -->
+        <Grid Grid.Row="2" Margin="0,0,0,12">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <TextBlock Text="DOWNLOADING" FontSize="11" FontWeight="SemiBold" Margin="2,0,0,8"
+                       Foreground="{DynamicResource MutedBrush}"/>
+
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                <Grid>
+                    <ItemsControl x:Name="ActiveDownloadsList" ItemsSource="{Binding ActiveDownloads}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border CornerRadius="12" Padding="16,12" Margin="0,0,0,8"
+                                        Background="{DynamicResource SurfaceBrush}"
+                                        BorderBrush="{DynamicResource BorderBrushX}" BorderThickness="1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel>
+                                            <DockPanel>
+                                                <TextBlock DockPanel.Dock="Right" Text="{Binding Format}" FontSize="11"
+                                                           Margin="12,0,0,0" Foreground="{DynamicResource MutedBrush}"/>
+                                                <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold"
+                                                           TextTrimming="CharacterEllipsis"/>
+                                            </DockPanel>
+                                            <ProgressBar Style="{StaticResource Slim}" Margin="0,10,0,8"
+                                                         Value="{Binding Progress}"/>
+                                            <DockPanel>
+                                                <TextBlock DockPanel.Dock="Right" FontSize="12"
+                                                           Foreground="{DynamicResource MutedBrush}">
+                                                    <Run Text="{Binding Speed}"/>  ·  <Run Text="{Binding ETA}"/>  ·  <Run Text="{Binding Size}"/>
+                                                </TextBlock>
+                                                <TextBlock Text="{Binding Status}" FontSize="12"
+                                                           Foreground="{DynamicResource AccentHoverBrush}"/>
+                                            </DockPanel>
+                                        </StackPanel>
+                                        <Button Grid.Column="1" Content="Cancel" Tag="{Binding}" Margin="16,0,0,0"
+                                                VerticalAlignment="Center" Style="{StaticResource Btn}"
+                                                Click="RemoveActiveButton_Click"/>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <TextBlock Text="Nothing downloading. Paste a link above." HorizontalAlignment="Center"
+                               VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding ActiveDownloads.Count}" Value="0">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </Grid>
+            </ScrollViewer>
+        </Grid>
+
+        <!-- ===================== COMPLETED ===================== -->
+        <Grid Grid.Row="3" Margin="0,0,0,8">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <DockPanel Margin="2,0,0,4">
+                <Button DockPanel.Dock="Right" Content="Clear history" Style="{StaticResource GhostBtn}"
+                        Padding="8,2" FontSize="12" Click="ClearCompleted_Click"/>
+                <TextBlock Text="COMPLETED" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"
+                           Foreground="{DynamicResource MutedBrush}"/>
+            </DockPanel>
+
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                <Grid>
+                    <ItemsControl x:Name="CompletedDownloadsList" ItemsSource="{Binding CompletedDownloads}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border CornerRadius="12" Padding="16,10" Margin="0,0,0,6"
+                                        Background="{DynamicResource SurfaceBrush}"
+                                        BorderBrush="{DynamicResource BorderBrushX}" BorderThickness="1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="✓" FontSize="16" FontWeight="Bold" Margin="0,0,12,0"
+                                                   VerticalAlignment="Center" Foreground="{DynamicResource OkBrush}"/>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock FontSize="11" TextTrimming="CharacterEllipsis"
+                                                       Foreground="{DynamicResource MutedBrush}">
+                                                <Run Text="{Binding Format}"/>  ·  <Run Text="{Binding SaveFolder}"/>
+                                            </TextBlock>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button Content="Open folder" Tag="{Binding}" Style="{StaticResource GhostBtn}"
+                                                    Click="OpenFolder_Click"/>
+                                            <Button Content="Copy URL" Tag="{Binding}" Style="{StaticResource GhostBtn}"
+                                                    Click="CopyUrl_Click"/>
+                                            <Button Content="Remove" Tag="{Binding}" Style="{StaticResource GhostBtn}"
+                                                    Click="RemoveCompletedButton_Click"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <TextBlock Text="Finished downloads show up here." HorizontalAlignment="Center"
+                               VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding CompletedDownloads.Count}" Value="0">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </Grid>
+            </ScrollViewer>
+        </Grid>
+
+        <!-- ===================== STATUS BAR ===================== -->
+        <Border x:Name="StatusBarPanel" Grid.Row="4" Padding="2,4">
+            <TextBlock x:Name="StatusText" Text="Ready." FontSize="11"
+                       Foreground="{DynamicResource MutedBrush}"/>
+        </Border>
+    </Grid>
+</Window>

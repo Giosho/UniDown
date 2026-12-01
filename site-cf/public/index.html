@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UniDown - Download music and video from links</title>
+<meta name="description" content="UniDown is a free Windows app that saves audio and video from links as MP3, MP4, WAV or M4A, and keeps itself updated so downloads keep working.">
+<link rel="icon" href="logo.png">
+<style>
+  :root{
+    --bg:#16161c; --surface:#20202a; --surface2:#2b2b38; --border:#32323f;
+    --text:#f2f2f7; --muted:#9a9aae; --accent:#7c5cff; --accent2:#9378ff; --ok:#3dd68c;
+  }
+  @media (prefers-color-scheme: light){
+    :root{ --bg:#f4f4f8; --surface:#fff; --surface2:#ececf3; --border:#dcdce6; --text:#1b1b22; --muted:#6b6b80; }
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
+  a{color:var(--accent2)}
+  .wrap{max-width:980px;margin:0 auto;padding:0 24px}
+  nav{display:flex;align-items:center;justify-content:space-between;padding:20px 0}
+  nav .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:20px;color:var(--text);text-decoration:none}
+  nav .brand img{width:30px;height:30px;border-radius:7px;object-fit:cover}
+  nav a.link{color:var(--muted);text-decoration:none;margin-left:22px;font-size:15px}
+  nav a.link:hover{color:var(--text)}
+
+  .hero{display:grid;grid-template-columns:1.3fr 1fr;gap:48px;align-items:center;padding:56px 0 72px}
+  h1{font-size:clamp(34px,5.4vw,54px);line-height:1.1;margin:0 0 18px;letter-spacing:-.02em}
+  h1 span{background:linear-gradient(90deg,var(--accent),#c08bff);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .lead{color:var(--muted);font-size:18px;margin:0 0 30px;max-width:520px}
+  .btn{display:inline-flex;align-items:center;gap:10px;background:var(--accent);color:#fff;text-decoration:none;
+       font-weight:600;padding:14px 26px;border-radius:12px;font-size:16px;transition:background .15s,transform .15s}
+  .btn:hover{background:var(--accent2);transform:translateY(-1px)}
+  .meta{margin-top:14px;color:var(--muted);font-size:13px}
+
+  /* app preview, drawn in CSS to match the real window */
+  .mock{background:var(--bg);border:1px solid var(--border);border-radius:16px;padding:16px;box-shadow:0 24px 60px rgba(0,0,0,.35)}
+  .mock .row{display:flex;gap:8px;margin-bottom:12px}
+  .mock .in{flex:1;background:var(--surface);border:1px solid var(--border);border-radius:9px;padding:9px 12px;color:var(--muted);font-size:12px}
+  .mock .go{background:var(--accent);color:#fff;border-radius:9px;padding:9px 14px;font-size:12px;font-weight:600}
+  .pills{display:flex;gap:6px;margin-bottom:14px}
+  .pill{font-size:11px;padding:4px 11px;border-radius:7px;background:var(--surface);border:1px solid var(--border);color:var(--muted)}
+  .pill.on{background:var(--accent);border-color:var(--accent);color:#fff}
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:11px;padding:11px 13px;margin-bottom:8px}
+  .card b{font-size:12px;display:block;margin-bottom:8px}
+  .bar{height:6px;border-radius:3px;background:var(--border);overflow:hidden}
+  .bar i{display:block;height:100%;background:var(--accent);border-radius:3px;animation:fill 4s ease-in-out infinite}
+  @keyframes fill{0%{width:8%}80%{width:92%}100%{width:92%}}
+  .card small{display:flex;justify-content:space-between;margin-top:7px;font-size:10.5px;color:var(--muted)}
+  .card small em{font-style:normal;color:var(--accent2)}
+  .done{display:flex;align-items:center;gap:9px;font-size:12px}
+  .done i{color:var(--ok);font-style:normal;font-weight:700}
+
+  section{padding:48px 0;border-top:1px solid var(--border)}
+  h2{font-size:28px;margin:0 0 8px;letter-spacing:-.01em}
+  .sub{color:var(--muted);margin:0 0 30px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:16px}
+  .tile{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:22px}
+  .tile h3{margin:0 0 6px;font-size:17px}
+  .tile p{margin:0;color:var(--muted);font-size:15px}
+  .steps{counter-reset:s;list-style:none;padding:0;margin:0;display:grid;gap:14px}
+  .steps li{counter-increment:s;display:flex;gap:16px;align-items:flex-start;background:var(--surface);
+            border:1px solid var(--border);border-radius:14px;padding:18px 20px}
+  .steps li::before{content:counter(s);flex:none;width:30px;height:30px;border-radius:50%;background:var(--accent);
+            color:#fff;display:grid;place-items:center;font-weight:700;font-size:14px}
+  .steps b{display:block}
+  .steps span{color:var(--muted);font-size:15px}
+  code{background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:2px 7px;font-size:13px;word-break:break-all}
+
+  /* likes + feedback */
+  .likebar{display:flex;align-items:center;gap:14px;margin-top:18px;flex-wrap:wrap}
+  .like{display:inline-flex;align-items:center;gap:8px;background:var(--surface);color:var(--text);border:1px solid var(--border);
+        border-radius:12px;padding:9px 16px;font:inherit;font-size:15px;cursor:pointer;transition:background .15s,border-color .15s}
+  .like:hover{background:var(--surface2)}
+  .like .h{color:var(--muted);transition:color .15s,transform .15s}
+  .like.on{border-color:#ff5d7a}.like.on .h{color:#ff5d7a;transform:scale(1.15)}
+  .rate-sum{color:var(--muted);font-size:14px}.rate-sum b{color:#ffc857}
+  .api-off{display:none}
+  form.fb{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:22px;display:grid;gap:14px;max-width:640px}
+  .stars{display:flex;gap:4px}
+  .stars button{background:none;border:0;font-size:30px;line-height:1;color:var(--border);cursor:pointer;padding:0 2px}
+  .stars button.on{color:#ffc857}
+  form.fb input[type=text],form.fb textarea{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--border);
+        border-radius:10px;padding:11px 13px;font:inherit;font-size:15px}
+  form.fb input:focus,form.fb textarea:focus{outline:0;border-color:var(--accent)}
+  form.fb textarea{min-height:110px;resize:vertical}
+  form.fb .hp{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
+  form.fb .send{justify-self:start;border:0;cursor:pointer;font:inherit}
+  #fbMsg{font-size:14px;color:var(--muted)}#fbMsg.ok{color:var(--ok)}#fbMsg.err{color:#ff6b6b}
+  footer{border-top:1px solid var(--border);padding:30px 0 50px;color:var(--muted);font-size:13px}
+
+  @media(max-width:760px){ .hero{grid-template-columns:1fr;padding-top:24px} nav a.link{display:none} }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <nav>
+    <a class="brand" href="#"><img src="logo.png" alt="">UniDown</a>
+    <div><a class="link" href="#features">Features</a><a class="link" href="#install">Install</a><a class="link" href="#feedback">Feedback</a></div>
+  </nav>
+
+  <header class="hero">
+    <div>
+      <h1>Save music and video from a link. <span>It fixes itself.</span></h1>
+      <p class="lead">Paste a link, pick MP3, MP4, WAV or M4A, and go. When a site changes its rules and downloads stop working, UniDown updates its own engine and tries other methods automatically.</p>
+      <a class="btn" href="/UniDown-Setup.exe" download>&#11015; Download for Windows</a>
+      <div class="meta">Version 1.1.0 &middot; Windows 10/11 (64-bit) &middot; 2 MB installer &middot; free<br>Windows only for now.</div>
+      <div class="likebar" id="likebar">
+        <button class="like" id="likeBtn" type="button" aria-pressed="false"><span class="h">&#9825;</span> <span id="likeTxt">Like</span> <b id="likeCount">0</b></button>
+        <span class="rate-sum" id="rateSum"></span>
+      </div>
+
+    </div>
+
+    <div class="mock" aria-hidden="true">
+      <div class="row"><div class="in">https://&hellip;</div><div class="go">Download</div></div>
+      <div class="pills"><span class="pill on">MP3</span><span class="pill">MP4</span><span class="pill">WAV</span><span class="pill">M4A</span></div>
+      <div class="card"><b>Downloading&hellip;</b><div class="bar"><i></i></div><small><em>Auto-fixing: updating yt-dlp</em><span>3.2 MiB/s</span></small></div>
+      <div class="card"><div class="done"><i>&#10003;</i> Finished &middot; MP3</div></div>
+    </div>
+  </header>
+
+  <section id="features">
+    <h2>Why UniDown</h2>
+    <p class="sub">Built for people who just want it to work.</p>
+    <div class="grid">
+      <div class="tile"><h3>Self-repairing</h3><p>Checks for a newer download engine on launch and every few hours. If a download fails, it updates, switches to the nightly build and tries alternate methods, all on its own.</p></div>
+      <div class="tile"><h3>Four formats</h3><p>Audio as MP3, WAV or M4A, or video as MP4. Conversion is built in, nothing else to install.</p></div>
+      <div class="tile"><h3>Clean, simple window</h3><p>One box, one button. Progress, speed and time left on each download, with dark and light themes.</p></div>
+      <div class="tile"><h3>Sets itself up</h3><p>The installer is tiny. On first launch UniDown downloads what it needs (the .NET runtime, yt-dlp and ffmpeg, about 130 MB) and keeps it updated. You need an internet connection the first time.</p></div>
+    </div>
+  </section>
+
+  <section id="install">
+    <h2>Install in a minute</h2>
+    <p class="sub">No account, no sign-up.</p>
+    <ol class="steps">
+      <li><div><b>Download the installer</b><span>Get <a href="/UniDown-Setup.exe" download>UniDown-Setup.exe</a> and run it. Also on <a href="https://github.com/Giosho/UniDown/releases/latest/download/UniDown-Setup.exe">GitHub</a>.</span></div></li>
+      <li><div><b>Windows may show a blue warning</b><span>The installer is not code-signed yet. Click <em>More info</em>, then <em>Run anyway</em>.</span></div></li>
+      <li><div><b>Paste a link and press Enter</b><span>Choose a save folder with the <em>Save folder</em> button, pick a format, and your file appears when it is done.</span></div></li>
+    </ol>
+    <p class="meta" style="margin-top:18px">Want to verify the file? SHA-256 (same file on both):<br><code>189370BDEB840F517F434A48AFC7761A3B3075962C9707E2A0D49A3AA6290FE9</code></p>
+  </section>
+
+  <section id="feedback">
+    <h2>Tell me what you think</h2>
+    <p class="sub">Rate UniDown or report a problem. Messages go straight to the developer and are not shown publicly.</p>
+    <form class="fb" id="fbForm" novalidate>
+      <div class="stars" id="stars" role="radiogroup" aria-label="Rating">
+        <button type="button" data-v="1" aria-label="1 star">&#9733;</button>
+        <button type="button" data-v="2" aria-label="2 stars">&#9733;</button>
+        <button type="button" data-v="3" aria-label="3 stars">&#9733;</button>
+        <button type="button" data-v="4" aria-label="4 stars">&#9733;</button>
+        <button type="button" data-v="5" aria-label="5 stars">&#9733;</button>
+      </div>
+      <input type="text" id="fbName" maxlength="60" placeholder="Name (optional)" autocomplete="off">
+      <textarea id="fbText" maxlength="1500" placeholder="What works, what doesn't, what should be added?"></textarea>
+      <input type="text" id="fbWebsite" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
+      <button class="btn send" type="submit">Send feedback</button>
+      <div id="fbMsg" role="status"></div>
+    </form>
+  </section>
+
+  <footer>
+    UniDown &copy; 2026 &middot; Uses <a href="https://github.com/yt-dlp/yt-dlp">yt-dlp</a>, <a href="https://ffmpeg.org">FFmpeg</a> and <a href="https://aria2.github.io">aria2</a>. Not affiliated with YouTube or Google.
+  </footer>
+</div>
+<script>
+(function(){
+  var $=function(i){return document.getElementById(i)};
+  var likeBtn=$('likeBtn'), bar=$('likebar');
+  function show(st){
+    $('likeCount').textContent=st.likes;
+    likeBtn.classList.toggle('on',!!st.liked);
+    likeBtn.setAttribute('aria-pressed',st.liked?'true':'false');
+    likeBtn.querySelector('.h').innerHTML=st.liked?'&#9829;':'&#9825;';
+    $('rateSum').innerHTML=st.ratingCount?('<b>&#9733; '+st.ratingAvg+'</b> from '+st.ratingCount+' rating'+(st.ratingCount>1?'s':'')):'';
+  }
+  function api(path,opt){return fetch(path,opt).then(function(r){return r.json().then(function(j){if(!r.ok)throw j;return j})})}
+  api('/api/stats').then(show).catch(function(){bar.classList.add('api-off')});
+  likeBtn.addEventListener('click',function(){
+    api('/api/like',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).then(show).catch(function(){});
+  });
+
+  var rating=0, stars=[].slice.call(document.querySelectorAll('#stars button'));
+  stars.forEach(function(b){b.addEventListener('click',function(){
+    rating=(rating==+b.dataset.v)?0:+b.dataset.v;
+    stars.forEach(function(x){x.classList.toggle('on',+x.dataset.v<=rating)});
+  })});
+  $('fbForm').addEventListener('submit',function(e){
+    e.preventDefault();
+    var msg=$('fbMsg'); msg.className=''; msg.textContent='Sending...';
+    api('/api/feedback',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+      rating:rating,name:$('fbName').value,message:$('fbText').value,website:$('fbWebsite').value})})
+    .then(function(st){
+      msg.className='ok'; msg.textContent='Thank you! Your feedback was sent.';
+      $('fbText').value=''; rating=0; stars.forEach(function(x){x.classList.remove('on')});
+      if(st&&st.likes!==undefined)show(st);
+    }).catch(function(err){msg.className='err'; msg.textContent=(err&&err.error)||'Could not send. Try again later.'});
+  });
+})();
+</script>
+</body>
+</html>

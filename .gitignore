@@ -1,0 +1,14 @@
+# Build output and IDE state
+bin/
+obj/
+.vs/
+*.user
+
+# Binaries: installers, bundled tools and runtimes (too big for git; ship them via Releases)
+*.exe
+*.dll
+*.pdb
+UniDown/Tools/
+UniDown/Redist/
+UniDown/Installer/
+UniDown/Installer-web/

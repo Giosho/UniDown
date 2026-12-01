@@ -1,0 +1,8 @@
+name = "unidown"
+pages_build_output_dir = "public"
+compatibility_date = "2025-10-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "unidown-db"
+database_id = "139a1193-825c-466f-93e8-7bb6d633f6f8"
