@@ -1,1 +1,39 @@
 # UniDown
+
+A free Windows app that saves audio and video from a link as MP3, MP4, WAV or M4A. When a site changes and downloads stop working, UniDown updates its download engine and tries other methods on its own.
+
+Website: https://unidown.pages.dev
+
+## Download
+
+Get **UniDown-Setup.exe** from the [latest release](https://github.com/Giosho/UniDown/releases/latest) or the website. Windows 10/11 (64-bit) only for now.
+
+The installer is small. On first launch UniDown downloads what it needs (the .NET 8 Desktop Runtime, yt-dlp, ffmpeg and aria2, about 130 MB) and keeps them updated.
+
+The installer is not code-signed yet, so Windows may show a blue SmartScreen warning: click **More info**, then **Run anyway**. You can check the file against the SHA-256 listed on the website.
+
+## Build
+
+Needs the .NET 8 SDK and [Inno Setup 6](https://jrsoftware.org/isinfo.php).
+
+```
+cd UniDown
+dotnet publish UniDown.csproj -c Release -r win-x64 --self-contained false -p:SlimTools=true -o bin\slim-publish
+iscc UniDown-Web.iss
+```
+
+The installer is written to `UniDown/Installer-web/UniDown-Setup.exe`.
+
+## Repository
+
+- `UniDown/` – the WPF app and the Inno Setup scripts (`UniDown-Web.iss` is the small web installer, `UniDown.iss` the full offline one, which expects yt-dlp, ffmpeg and aria2c in `UniDown/Tools/`)
+- `site-cf/` – the website on Cloudflare Pages, with a D1 database for likes and feedback
+- `website/` – an older self-hosted version of the site
+
+## Credits
+
+UniDown uses [yt-dlp](https://github.com/yt-dlp/yt-dlp), [FFmpeg](https://ffmpeg.org) and [aria2](https://aria2.github.io), downloaded at first launch from their GitHub releases (FFmpeg from the [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) Windows builds). Not affiliated with YouTube or Google.
+
+## License
+
+MIT, see [LICENSE](LICENSE). yt-dlp, FFmpeg and aria2 keep their own licenses.
