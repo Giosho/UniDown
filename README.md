@@ -30,6 +30,19 @@ The installer is written to `UniDown/Installer-web/UniDown-Setup.exe`.
 - `site-cf/` – the website on Cloudflare Pages, with a D1 database for likes and feedback
 - `website/` – an older self-hosted version of the site
 
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org) (application pending; current releases are not signed yet).
+
+- Committers and reviewers: [Giosho](https://github.com/Giosho)
+- Approvers: [Giosho](https://github.com/Giosho)
+
+Only installers built from this repository by the [release workflow](.github/workflows/release.yml) are signed.
+
+### Privacy
+
+This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. The only connections it makes are the ones needed to work: downloading the links you paste, and downloading and updating yt-dlp, FFmpeg and aria2 from GitHub and gyan.dev. The installer may also download the .NET 8 Desktop Runtime from Microsoft.
+
 ## Credits
 
 UniDown uses [yt-dlp](https://github.com/yt-dlp/yt-dlp), [FFmpeg](https://ffmpeg.org) and [aria2](https://aria2.github.io), downloaded at first launch from their GitHub releases (FFmpeg from the [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) Windows builds). Not affiliated with YouTube or Google.
