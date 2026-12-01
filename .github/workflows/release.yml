@@ -1,0 +1,51 @@
+# Builds the small web installer and publishes it as a GitHub release.
+# Run it by pushing a tag that matches MyAppVersion in UniDown/UniDown-Web.iss:
+#   git tag v1.1.1 && git push origin v1.1.1
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: UniDown
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Check the tag matches the installer version
+        run: |
+          $v = (Select-String -Path UniDown-Web.iss -Pattern '#define MyAppVersion "(.+)"').Matches[0].Groups[1].Value
+          if ("v$v" -ne "${{ github.ref_name }}") { throw "Tag ${{ github.ref_name }} does not match MyAppVersion $v in UniDown-Web.iss" }
+
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+
+      - name: Publish the app
+        run: dotnet publish UniDown.csproj -c Release -r win-x64 --self-contained false -p:SlimTools=true -o bin\slim-publish
+
+      - name: Build the installer
+        run: |
+          $iscc = (Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe" | Select-Object -First 1).FullName
+          & $iscc /Q UniDown-Web.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $f = "Installer-web\UniDown-Setup.exe"
+          $hash = (Get-FileHash $f -Algorithm SHA256).Hash
+          $tag = "${{ github.ref_name }}"
+          gh release create $tag $f --title "UniDown $($tag.TrimStart('v'))" --notes "Windows 10/11 (64-bit) installer.`n`nSHA-256: $hash"
