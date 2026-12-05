@@ -10,6 +10,8 @@ namespace UniDown
         public string Url { get; set; } = "";
         public string Format { get; set; } = "MP3";
         public string SaveFolder { get; set; } = "";
+        /// <summary>Where the finished files ended up (empty for downloads from before this was saved).</summary>
+        public System.Collections.Generic.List<string> Files { get; set; } = new();
 
         private string _title = "";
         public string Title

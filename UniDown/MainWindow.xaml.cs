@@ -376,13 +376,13 @@ namespace UniDown
                         {
                             // The auto-fixer may have changed yt-dlp underneath us.
                             _ = RefreshToolsChipAsync();
+                            var got = Directory.GetFiles(tempDir).Length;
+                            item.Files = MoveFilesAndOpenFolder(tempDir, item.SaveFolder);
+
                             ActiveDownloads.Remove(item);
                             CompletedDownloads.Add(item);
                             SaveCompletedDownloads();
                             SetStatus($"Finished: {item.Title}");
-
-                            var got = Directory.GetFiles(tempDir).Length;
-                            MoveFilesAndOpenFolder(tempDir, item.SaveFolder);
                             if (playlistItems != null && got < selectedCount)
                                 MessageBox.Show(
                                     $"Downloaded {got} of {selectedCount}. The rest couldn't be downloaded " +
@@ -415,8 +415,9 @@ namespace UniDown
             }
         }
 
-        private void MoveFilesAndOpenFolder(string tempDir, string saveFolder)
+        private List<string> MoveFilesAndOpenFolder(string tempDir, string saveFolder)
         {
+            var moved = new List<string>();
             try
             {
                 Directory.CreateDirectory(saveFolder); // a playlist's own folder may not exist yet
@@ -434,6 +435,7 @@ namespace UniDown
                     }
 
                     File.Move(file, dest);
+                    moved.Add(dest);
                 }
 
                 Directory.Delete(tempDir, true);
@@ -442,6 +444,31 @@ namespace UniDown
             catch (Exception ex)
             {
                 MessageBox.Show(ex.Message);
+            }
+            return moved;
+        }
+
+        // =========================
+        // UNIPLAYER
+        // =========================
+
+        private static readonly string UniPlayerExe = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "UniPlayer", "UniPlayer.exe");
+
+        public Visibility UniPlayerButton => File.Exists(UniPlayerExe) ? Visibility.Visible : Visibility.Collapsed;
+
+        // Hands the first downloaded song (or, for older history, the folder) to UniPlayer.
+        private void PlayInUniPlayer_Click(object sender, RoutedEventArgs e)
+        {
+            if ((sender as Button)?.Tag is not DownloadItem item) return;
+            var target = item.Files.FirstOrDefault(File.Exists) ?? item.SaveFolder;
+            try
+            {
+                Process.Start(new ProcessStartInfo(UniPlayerExe) { ArgumentList = { target }, UseShellExecute = false });
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Couldn't start UniPlayer: " + ex.Message, "UniPlayer", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
 

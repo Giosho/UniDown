@@ -195,6 +195,20 @@
                                             </TextBlock>
                                         </StackPanel>
                                         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <!-- Only when UniPlayer is installed, and not for MP4 (it plays music only). -->
+                                            <Button Content="Play in UniPlayer" Tag="{Binding}" Click="PlayInUniPlayer_Click">
+                                                <Button.Style>
+                                                    <Style TargetType="Button" BasedOn="{StaticResource GhostBtn}">
+                                                        <Setter Property="Visibility"
+                                                                Value="{Binding DataContext.UniPlayerButton, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Format}" Value="MP4">
+                                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Button.Style>
+                                            </Button>
                                             <Button Content="Open folder" Tag="{Binding}" Style="{StaticResource GhostBtn}"
                                                     Click="OpenFolder_Click"/>
                                             <Button Content="Copy URL" Tag="{Binding}" Style="{StaticResource GhostBtn}"

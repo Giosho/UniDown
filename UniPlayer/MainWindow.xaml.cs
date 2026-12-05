@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -34,7 +35,7 @@ namespace UniPlayer
         private const string PlayGlyph = "", PauseGlyph = "";
         private const string RepeatAllGlyph = "", RepeatOneGlyph = "";
 
-        public MainWindow()
+        public MainWindow(string openPath = "")
         {
             InitializeComponent();
             PlayQueue.SelfCheck();
@@ -63,7 +64,51 @@ namespace UniPlayer
 
             SetUpTray();
             Online.CleanCache();
-            Loaded += async (_, _) => await LoadLibraryAsync(restoreLastSong: true);
+            Loaded += async (_, _) =>
+            {
+                await LoadLibraryAsync(restoreLastSong: openPath.Length == 0);
+                await OpenPathAsync(openPath);
+            };
+        }
+
+        /// <summary>A file or folder handed over by another launch (e.g. UniDown's "Play in UniPlayer").</summary>
+        public async void OpenFromOutside(string path)
+        {
+            ShowFromTray();
+            if (path.Length == 0) return;
+            await LoadLibraryAsync(); // UniDown may have just added these files
+            await OpenPathAsync(path);
+        }
+
+        // A file plays inside its playlist (its library subfolder, or All songs); a folder just opens its playlist.
+        private async System.Threading.Tasks.Task OpenPathAsync(string path)
+        {
+            var isFile = File.Exists(path);
+            var folder = isFile ? System.IO.Path.GetDirectoryName(path) : Directory.Exists(path) ? path : null;
+            if (folder == null) return;
+
+            var rel = System.IO.Path.GetRelativePath(_settings.Folder, folder);
+            if (rel.StartsWith("..") || System.IO.Path.IsPathRooted(rel))
+            {
+                // Outside the library: just play the one file.
+                if (!isFile) return;
+                var single = new Song(path, System.IO.Path.GetFileNameWithoutExtension(path), "", TimeSpan.Zero);
+                _queue.Load(new List<Song> { single }, 0);
+                await OpenAsync(single, autoplay: true);
+                return;
+            }
+
+            var top = rel == "." ? null : rel.Split(System.IO.Path.DirectorySeparatorChar)[0];
+            var list = _playlists.FirstOrDefault(p => string.Equals(p.Name, top, StringComparison.OrdinalIgnoreCase))
+                       ?? _playlists.FirstOrDefault();
+            if (list == null) return;
+            PlaylistList.SelectedItem = list;
+            if (!isFile) return;
+
+            var i = list.Songs.FindIndex(s => string.Equals(s.Path, path, StringComparison.OrdinalIgnoreCase));
+            if (i < 0) return;
+            _queue.Load(list.Songs, i);
+            await OpenAsync(list.Songs[i], autoplay: true);
         }
 
         // =========================

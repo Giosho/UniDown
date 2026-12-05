@@ -1,11 +1,12 @@
-# Builds the small web installer and publishes it as a GitHub release.
-# Run it by pushing a tag that matches MyAppVersion in UniDown/UniDown-Web.iss:
-#   git tag v1.1.1 && git push origin v1.1.1
+# Builds an installer and publishes it as a GitHub release. The tag picks the app,
+# and must match MyAppVersion in that app's installer script:
+#   UniDown:   git tag v1.1.1 && git push origin v1.1.1            (UniDown/UniDown-Web.iss)
+#   UniPlayer: git tag uniplayer-v0.1.0 && git push origin uniplayer-v0.1.0   (UniPlayer/UniPlayer.iss)
 name: Release
 
 on:
   push:
-    tags: ["v*"]
+    tags: ["v*", "uniplayer-v*"]
 
 permissions:
   contents: write
@@ -16,7 +17,6 @@ jobs:
     defaults:
       run:
         shell: pwsh
-        working-directory: UniDown
     steps:
       - uses: actions/checkout@v4
 
@@ -24,28 +24,45 @@ jobs:
         with:
           dotnet-version: "8.0.x"
 
-      - name: Check the tag matches the installer version
+      - name: Pick the app from the tag
         run: |
-          $v = (Select-String -Path UniDown-Web.iss -Pattern '#define MyAppVersion "(.+)"').Matches[0].Groups[1].Value
-          if ("v$v" -ne "${{ github.ref_name }}") { throw "Tag ${{ github.ref_name }} does not match MyAppVersion $v in UniDown-Web.iss" }
+          $tag = "${{ github.ref_name }}"
+          if ($tag -like "uniplayer-v*") {
+            $app = "UniPlayer"; $iss = "UniPlayer.iss"; $publish = "-o bin\publish"; $out = "Installer\UniPlayer-Setup.exe"
+            $version = $tag.Substring("uniplayer-v".Length)
+          } else {
+            $app = "UniDown"; $iss = "UniDown-Web.iss"; $publish = "-p:SlimTools=true -o bin\slim-publish"; $out = "Installer-web\UniDown-Setup.exe"
+            $version = $tag.Substring(1)
+          }
+          "APP=$app", "ISS=$iss", "PUBLISH_ARGS=$publish", "OUT=$out", "VERSION=$version" | Add-Content $env:GITHUB_ENV
+
+      - name: Check the tag matches the installer version
+        working-directory: ${{ env.APP }}
+        run: |
+          $v = (Select-String -Path $env:ISS -Pattern '#define MyAppVersion "(.+)"').Matches[0].Groups[1].Value
+          if ($v -ne $env:VERSION) { throw "Tag ${{ github.ref_name }} does not match MyAppVersion $v in $env:ISS" }
 
       - name: Install Inno Setup
         run: choco install innosetup -y --no-progress
 
       - name: Publish the app
-        run: dotnet publish UniDown.csproj -c Release -r win-x64 --self-contained false -p:SlimTools=true -o bin\slim-publish
+        working-directory: ${{ env.APP }}
+        run: dotnet publish "$env:APP.csproj" -c Release -r win-x64 --self-contained false $env:PUBLISH_ARGS.Split(' ')
 
       - name: Build the installer
+        working-directory: ${{ env.APP }}
         run: |
           $iscc = (Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe" | Select-Object -First 1).FullName
-          & $iscc /Q UniDown-Web.iss
+          & $iscc /Q $env:ISS
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
       - name: Create the release
+        working-directory: ${{ env.APP }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $f = "Installer-web\UniDown-Setup.exe"
-          $hash = (Get-FileHash $f -Algorithm SHA256).Hash
-          $tag = "${{ github.ref_name }}"
-          gh release create $tag $f --title "UniDown $($tag.TrimStart('v'))" --notes "Windows 10/11 (64-bit) installer.`n`nSHA-256: $hash"
+          $hash = (Get-FileHash $env:OUT -Algorithm SHA256).Hash
+          # Only UniDown is "latest": the website's GitHub link downloads UniDown-Setup.exe from the latest release.
+          $latest = if ($env:APP -eq "UniDown") { "--latest" } else { "--latest=false" }
+          gh release create "${{ github.ref_name }}" $env:OUT --title "$env:APP $env:VERSION" $latest `
+            --notes "Windows 10/11 (64-bit) installer.`n`nSHA-256: $hash"
