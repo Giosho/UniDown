@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <!-- The Windows 10 target gives the built-in media player, media keys and music tags; no extra packages. -->
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <Nullable>enable</Nullable>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationIcon>..\UniDown\Assets\UniDown.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Same look as UniDown. -->
+    <Page Include="..\UniDown\Theme.xaml" Link="Theme.xaml" />
+    <Resource Include="..\UniDown\Assets\UniDown.ico" Link="Assets\UniDown.ico" />
+  </ItemGroup>
+
+</Project>
