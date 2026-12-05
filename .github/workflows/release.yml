@@ -56,13 +56,25 @@ jobs:
           & $iscc /Q $env:ISS
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
+      # No install and no .NET needed: one self-contained UniDown.exe (about 70 MB) in a zip.
+      - name: Build the portable version (UniDown only)
+        if: env.APP == 'UniDown'
+        working-directory: UniDown
+        run: |
+          dotnet publish UniDown.csproj -c Release -r win-x64 --self-contained true -p:SlimTools=true `
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true `
+            -o bin\portable
+          Compress-Archive bin\portable\UniDown.exe UniDown-Portable.zip
+          "PORTABLE=UniDown-Portable.zip" | Add-Content $env:GITHUB_ENV
+
       - name: Create the release
         working-directory: ${{ env.APP }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $hash = (Get-FileHash $env:OUT -Algorithm SHA256).Hash
+          $files = @($env:OUT) + @($env:PORTABLE | Where-Object { $_ })
+          $notes = "Windows 10/11 (64-bit).`n`nSHA-256:"
+          foreach ($f in $files) { $notes += "`n- $(Split-Path $f -Leaf): $((Get-FileHash $f -Algorithm SHA256).Hash)" }
           # Only UniDown is "latest": the website's GitHub link downloads UniDown-Setup.exe from the latest release.
           $latest = if ($env:APP -eq "UniDown") { "--latest" } else { "--latest=false" }
-          gh release create "${{ github.ref_name }}" $env:OUT --title "$env:APP $env:VERSION" $latest `
-            --notes "Windows 10/11 (64-bit) installer.`n`nSHA-256: $hash"
+          gh release create "${{ github.ref_name }}" @files --title "$env:APP $env:VERSION" $latest --notes $notes
