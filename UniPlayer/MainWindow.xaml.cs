@@ -62,6 +62,7 @@ namespace UniPlayer
             _tick.Start();
 
             SetUpTray();
+            Online.CleanCache();
             Loaded += async (_, _) => await LoadLibraryAsync(restoreLastSong: true);
         }
 
@@ -71,12 +72,18 @@ namespace UniPlayer
 
         private async System.Threading.Tasks.Task LoadLibraryAsync(bool restoreLastSong = false)
         {
+            // While search results are showing, refresh the playlists without leaving them.
+            var searching = ResultList.Visibility == Visibility.Visible;
             FolderText.Text = _settings.Folder;
-            EmptyText.Text = "Loading your music...";
-            EmptyText.Visibility = Visibility.Visible;
+            if (!searching)
+            {
+                EmptyText.Text = "Loading your music...";
+                EmptyText.Visibility = Visibility.Visible;
+            }
 
             _playlists = await Library.ScanAsync(_settings.Folder);
             PlaylistList.ItemsSource = _playlists;
+            if (searching) return;
             PlaylistList.SelectedIndex = _playlists.Count > 0 ? 0 : -1;
 
             if (_playlists.Count == 0 || _playlists[0].Songs.Count == 0)
@@ -102,9 +109,96 @@ namespace UniPlayer
 
         private void PlaylistList_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            SongList.ItemsSource = (PlaylistList.SelectedItem as Playlist)?.Songs;
+            if (PlaylistList.SelectedItem is not Playlist list) return;
+
+            // Picking a playlist leaves the search results.
+            ResultList.Visibility = Visibility.Collapsed;
+            SongList.Visibility = Visibility.Visible;
+            EmptyText.Visibility = list.Songs.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+            SongList.ItemsSource = list.Songs;
             SongList.SelectedItem = _queue.Current;
         }
+
+        // =========================
+        // ONLINE SEARCH
+        // =========================
+
+        private string SavedFolder => System.IO.Path.Combine(_settings.Folder, "Saved");
+
+        private void SearchBox_TextChanged(object sender, TextChangedEventArgs e) =>
+            SearchHint.Visibility = SearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        private async void SearchBox_KeyDown(object sender, KeyEventArgs e)
+        {
+            var query = SearchBox.Text.Trim();
+            if (e.Key != Key.Enter || query.Length == 0) return;
+
+            PlaylistList.SelectedIndex = -1;
+            SongList.Visibility = Visibility.Collapsed;
+            ResultList.ItemsSource = null;
+            ResultList.Visibility = Visibility.Visible;
+            EmptyText.Text = $"Searching for \"{query}\"...";
+            EmptyText.Visibility = Visibility.Visible;
+
+            try
+            {
+                var results = await Online.SearchAsync(query);
+                if (ResultList.Visibility != Visibility.Visible) return; // the user went back to the library meanwhile
+                ResultList.ItemsSource = results;
+                EmptyText.Text = $"Nothing found for \"{query}\".";
+                EmptyText.Visibility = results.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            }
+            catch (Exception ex)
+            {
+                EmptyText.Text = "Search failed: " + FirstLine(ex.Message) + "\n\nCheck your internet connection and try again.";
+            }
+        }
+
+        private async void ResultPlay_Click(object sender, RoutedEventArgs e)
+        {
+            if ((sender as Button)?.Tag is SearchResult r) await PlayResultAsync(r);
+        }
+
+        private async void ResultList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+        {
+            if (ResultList.SelectedItem is SearchResult r) await PlayResultAsync(r);
+        }
+
+        private async System.Threading.Tasks.Task PlayResultAsync(SearchResult r)
+        {
+            r.Status = "Getting the song...";
+            try
+            {
+                var path = await Online.GetPlayableAsync(r);
+                r.Status = "";
+                var song = new Song(path, r.Title, r.Channel, r.Duration);
+                _queue.Load(new List<Song> { song }, 0);
+                await OpenAsync(song, autoplay: true);
+            }
+            catch (Exception ex)
+            {
+                r.Status = "Couldn't play: " + FirstLine(ex.Message);
+            }
+        }
+
+        private async void ResultSave_Click(object sender, RoutedEventArgs e)
+        {
+            if ((sender as Button)?.Tag is not SearchResult r) return;
+            r.Status = "Saving as MP3...";
+            try
+            {
+                await Online.SaveAsync(r, SavedFolder);
+                r.Status = "Saved to your Saved playlist";
+                await LoadLibraryAsync();
+            }
+            catch (Exception ex)
+            {
+                r.Status = "Couldn't save: " + FirstLine(ex.Message);
+            }
+        }
+
+        private static string FirstLine(string s) => s.Split('\n')[0].Trim();
 
         private async void ChooseFolder_Click(object sender, RoutedEventArgs e)
         {
@@ -226,8 +320,8 @@ namespace UniPlayer
 
         private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
         {
-            // Space is play/pause everywhere, not "click the focused button".
-            if (e.Key != Key.Space) return;
+            // Space is play/pause everywhere, not "click the focused button" (but still types in the search box).
+            if (e.Key != Key.Space || e.OriginalSource is TextBox) return;
             e.Handled = true;
             TogglePlayPause();
         }

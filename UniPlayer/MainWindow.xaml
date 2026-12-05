@@ -14,14 +14,21 @@
         </Grid.RowDefinitions>
 
         <!-- ===================== HEADER ===================== -->
-        <DockPanel Margin="0,0,0,16" LastChildFill="False">
-            <TextBlock Text="UniPlayer" FontSize="26" FontWeight="Bold" VerticalAlignment="Center"/>
-            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+        <DockPanel Margin="0,0,0,16">
+            <TextBlock Text="UniPlayer" FontSize="26" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,20,0"/>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
                 <TextBlock x:Name="FolderText" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0"
-                           Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" MaxWidth="360"/>
+                           Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" MaxWidth="220"/>
                 <Button Content="Music folder" Style="{StaticResource GhostBtn}" Click="ChooseFolder_Click"/>
                 <Button Content="Rescan" Style="{StaticResource GhostBtn}" Click="Rescan_Click"/>
             </StackPanel>
+            <Grid MaxWidth="460" HorizontalAlignment="Left">
+                <TextBox x:Name="SearchBox" Height="38" Style="{StaticResource Input}"
+                         KeyDown="SearchBox_KeyDown" TextChanged="SearchBox_TextChanged"/>
+                <TextBlock x:Name="SearchHint" Text="Search for music online and press Enter" IsHitTestVisible="False"
+                           Margin="16,0,0,0" VerticalAlignment="Center" FontSize="13"
+                           Foreground="{DynamicResource MutedBrush}"/>
+            </Grid>
         </DockPanel>
 
         <!-- ===================== LIBRARY ===================== -->
@@ -66,6 +73,45 @@
                                                Foreground="{DynamicResource MutedBrush}" Margin="0,0,12,0"/>
                                     <TextBlock Grid.Column="2" Text="{Binding Length}" TextAlignment="Right"
                                                Foreground="{DynamicResource MutedBrush}"/>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <ListBox x:Name="ResultList" Style="{StaticResource List}" Visibility="Collapsed"
+                             MouseDoubleClick="ResultList_MouseDoubleClick">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="0.5*"/>
+                                        <ColumnDefinition Width="60"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,12,0" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="{Binding Status}" FontSize="11"
+                                                   Foreground="{DynamicResource AccentHoverBrush}">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Style.Triggers>
+                                                        <Trigger Property="Text" Value="">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                        </Trigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="1" Text="{Binding Channel}" TextTrimming="CharacterEllipsis"
+                                               VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" Margin="0,0,12,0"/>
+                                    <TextBlock Grid.Column="2" Text="{Binding Length}" TextAlignment="Right"
+                                               VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"/>
+                                    <StackPanel Grid.Column="3" Orientation="Horizontal" Margin="12,0,0,0">
+                                        <Button Content="Play" Tag="{Binding}" Style="{StaticResource GhostBtn}" Click="ResultPlay_Click"/>
+                                        <Button Content="Save" Tag="{Binding}" Style="{StaticResource GhostBtn}" Click="ResultSave_Click"
+                                                ToolTip="Save as MP3 into the Saved playlist"/>
+                                    </StackPanel>
                                 </Grid>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
