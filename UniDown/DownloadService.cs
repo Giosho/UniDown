@@ -44,12 +44,98 @@ namespace UniDown.Installer
             "No space left", "Permission denied",
         };
 
+        public record PlaylistInfo(string Title, List<string> Entries);
+
+        // shortcut: only probes URLs that look like playlists (YouTube list=, SoundCloud sets, albums),
+        // so single videos don't pay for an extra yt-dlp run; widen the pattern if other sites need it.
+        public static bool LooksLikePlaylist(string url) =>
+            Regex.IsMatch(url, @"[?&]list=|/playlist|/sets/|/album/", RegexOptions.IgnoreCase);
+
+        // Lists a playlist's entries without downloading them. Null for a single video or on any failure.
+        public static async Task<PlaylistInfo?> ProbePlaylistAsync(string url)
+        {
+            if (!File.Exists(ToolsUpdater.YtDlpPath)) return null;
+            try
+            {
+                using var p = Process.Start(new ProcessStartInfo
+                {
+                    FileName = ToolsUpdater.YtDlpPath,
+                    Arguments = $"--flat-playlist --yes-playlist -J --no-warnings \"{url}\"",
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    CreateNoWindow = true
+                });
+                if (p == null) return null;
+
+                using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromMinutes(2));
+                string json;
+                try
+                {
+                    json = await p.StandardOutput.ReadToEndAsync(cts.Token);
+                    await p.WaitForExitAsync(cts.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    try { p.Kill(); } catch { }
+                    return null;
+                }
+
+                using var doc = System.Text.Json.JsonDocument.Parse(json);
+                var root = doc.RootElement;
+                if (Str(root, "_type") != "playlist" ||
+                    !root.TryGetProperty("entries", out var entries) ||
+                    entries.ValueKind != System.Text.Json.JsonValueKind.Array)
+                    return null;
+
+                var titles = new List<string>();
+                foreach (var e in entries.EnumerateArray())
+                    titles.Add(Str(e, "title") ?? Str(e, "url") ?? $"Item {titles.Count + 1}");
+
+                return titles.Count == 0 ? null : new PlaylistInfo(Str(root, "title") ?? "Playlist", titles);
+            }
+            catch
+            {
+                return null;
+            }
+
+            static string? Str(System.Text.Json.JsonElement el, string name) =>
+                el.ValueKind == System.Text.Json.JsonValueKind.Object &&
+                el.TryGetProperty(name, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String &&
+                !string.IsNullOrWhiteSpace(v.GetString())
+                    ? v.GetString()
+                    : null;
+        }
+
+        // 1-based positions to yt-dlp's --playlist-items syntax, e.g. [1,2,3,5,7,8] -> "1-3,5,7-8".
+        // Ranges keep the command line short for long playlists.
+        public static string ToPlaylistItems(IEnumerable<int> positions)
+        {
+            var parts = new List<string>();
+            int? start = null, prev = null;
+            foreach (var n in positions.Distinct().OrderBy(x => x))
+            {
+                if (prev == n - 1) { prev = n; continue; }
+                if (start != null) parts.Add(start == prev ? $"{start}" : $"{start}-{prev}");
+                start = prev = n;
+            }
+            if (start != null) parts.Add(start == prev ? $"{start}" : $"{start}-{prev}");
+            return string.Join(",", parts);
+        }
+
+        static DownloadService()
+        {
+            Debug.Assert(ToPlaylistItems(new[] { 8, 1, 2, 3, 5, 7 }) == "1-3,5,7-8");
+            Debug.Assert(ToPlaylistItems(new[] { 4 }) == "4");
+            Debug.Assert(ToPlaylistItems(Array.Empty<int>()) == "");
+        }
+
         public static async Task StartAsync(
             DownloadItem item,
             string tempDir,
             Action<string> log,
             Action onFinished,
-            Action<string>? onError = null)
+            Action<string>? onError = null,
+            string? playlistItems = null)
         {
             var ytDlpPath = ToolsUpdater.YtDlpPath;
 
@@ -86,9 +172,14 @@ namespace UniDown.Installer
 
             var outputTemplate = $"{tempDir}\\%(title)s.%(ext)s";
 
+            // --ignore-errors: one private or removed song shouldn't stop the rest of a playlist.
+            var playlistArgs = playlistItems == null
+                ? "--no-playlist"
+                : $"--yes-playlist --playlist-items {playlistItems} --ignore-errors";
+
             var baseArgs = wantsAudio
-                ? $"--no-playlist -x --audio-format {format} --audio-quality 0 -o \"{outputTemplate}\" \"{item.Url}\""
-                : $"--no-playlist -f bestvideo+bestaudio/best --merge-output-format mp4 -o \"{outputTemplate}\" \"{item.Url}\"";
+                ? $"{playlistArgs} -x --audio-format {format} --audio-quality 0 -o \"{outputTemplate}\" \"{item.Url}\""
+                : $"{playlistArgs} -f bestvideo+bestaudio/best --merge-output-format mp4 -o \"{outputTemplate}\" \"{item.Url}\"";
 
             baseArgs += " --retries 5 --extractor-retries 3 --fragment-retries 5";
 
@@ -238,7 +329,9 @@ namespace UniDown.Installer
 
                 var hasOutput = Directory.GetFiles(tempDir)
                     .Any(f => !f.EndsWith(".part", StringComparison.OrdinalIgnoreCase));
-                return new(p.ExitCode == 0 && hasOutput, p.ExitCode, errors.ToString().Trim(), null);
+                // With --ignore-errors yt-dlp exits 1 when only some playlist items failed; keep what we got.
+                var exitOk = p.ExitCode == 0 || baseArgs.Contains("--ignore-errors");
+                return new(exitOk && hasOutput, p.ExitCode, errors.ToString().Trim(), null);
             }
             catch (Exception ex)
             {
@@ -276,6 +369,10 @@ namespace UniDown.Installer
                     if (parts.Length > 1)
                         item.Title = parts[1].Trim();
                 }
+
+                var itemOf = Regex.Match(line, @"Downloading item (\d+) of (\d+)");
+                if (itemOf.Success)
+                    item.Status = $"Downloading {itemOf.Groups[1].Value} of {itemOf.Groups[2].Value}";
 
                 var full = FullProgressRx.Match(line);
                 if (full.Success)

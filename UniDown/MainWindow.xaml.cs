@@ -322,6 +322,34 @@ namespace UniDown
                     Status = "Waiting"
                 };
 
+                // Playlist link: let the user pick the songs and whether they get their own folder.
+                string? playlistItems = null;
+                var selectedCount = 0;
+                if (DownloadService.LooksLikePlaylist(url))
+                {
+                    SetStatus("Reading playlist...");
+                    var playlist = await DownloadService.ProbePlaylistAsync(url);
+                    if (playlist != null)
+                    {
+                        var hasSingleVideo = Regex.IsMatch(url, @"[?&]v=", RegexOptions.IgnoreCase);
+                        var dlg = new PlaylistWindow(playlist, hasSingleVideo) { Owner = this };
+                        if (dlg.ShowDialog() == true)
+                        {
+                            var positions = dlg.SelectedPositions;
+                            selectedCount = positions.Count;
+                            playlistItems = DownloadService.ToPlaylistItems(positions);
+                            item.Title = $"{playlist.Title} ({selectedCount} of {playlist.Entries.Count})";
+                            if (dlg.UseFolder)
+                                item.SaveFolder = Path.Combine(item.SaveFolder, PlaylistWindow.SafeFolderName(playlist.Title));
+                        }
+                        else if (!dlg.SingleOnly)
+                        {
+                            SetStatus("Cancelled.");
+                            return;
+                        }
+                    }
+                }
+
                 ActiveDownloads.Add(item);
                 SetStatus($"Downloading {url}...");
 
@@ -352,7 +380,14 @@ namespace UniDown
                             CompletedDownloads.Add(item);
                             SaveCompletedDownloads();
                             SetStatus($"Finished: {item.Title}");
+
+                            var got = Directory.GetFiles(tempDir).Length;
                             MoveFilesAndOpenFolder(tempDir, item.SaveFolder);
+                            if (playlistItems != null && got < selectedCount)
+                                MessageBox.Show(
+                                    $"Downloaded {got} of {selectedCount}. The rest couldn't be downloaded " +
+                                    "(they may be private, removed or blocked). Open the console (F5) for details.",
+                                    "Some items were skipped", MessageBoxButton.OK, MessageBoxImage.Information);
                         });
                     },
                     onError: reason =>
@@ -370,7 +405,8 @@ namespace UniDown
 
                             try { Directory.Delete(tempDir, true); } catch { }
                         });
-                    });
+                    },
+                    playlistItems);
             }
             finally
             {
@@ -383,6 +419,7 @@ namespace UniDown
         {
             try
             {
+                Directory.CreateDirectory(saveFolder); // a playlist's own folder may not exist yet
                 foreach (var file in Directory.GetFiles(tempDir))
                 {
                     var name = Path.GetFileName(file);
