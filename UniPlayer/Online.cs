@@ -64,15 +64,30 @@ namespace UniPlayer
 
         /// <summary>Downloads the audio to the cache (once) and returns the file to play.</summary>
         // Download first instead of streaming: YouTube's links refuse any program but yt-dlp (tested: 403, even with curl).
-        public static async Task<string> GetPlayableAsync(SearchResult r)
+        public static Task<string> GetPlayableAsync(SearchResult r)
+        {
+            // A click on a song that is being pre-loaded joins that download instead of starting a second one.
+            lock (Fetching)
+            {
+                if (!Fetching.TryGetValue(r.Id, out var t) || t.IsCompleted)
+                    Fetching[r.Id] = t = FetchAsync(r);
+                return t;
+            }
+        }
+
+        private static readonly Dictionary<string, Task<string>> Fetching = new();
+
+        private static async Task<string> FetchAsync(SearchResult r)
         {
             var cached = FindCached(r.Id);
             if (cached != null) return cached;
 
+            // ffmpeg must fix YouTube's file: Windows' player sees the raw one as already finished (tested).
+            await EnsureFfmpegAsync();
             Directory.CreateDirectory(CacheDir);
             var (ok, _, error) = await RunAsync(r.Url, "--no-playlist", "--no-warnings",
                 "-f", "bestaudio[ext=m4a]/bestaudio",
-                "--fixup", "never", // saves ~1.5 s of ffmpeg; Windows plays YouTube's file as it is (tested)
+                "--ffmpeg-location", ToolsUpdater.FfmpegPath,
                 "-o", Path.Combine(CacheDir, "%(id)s.%(ext)s"));
             return (ok ? FindCached(r.Id) : null) ?? throw new Exception(error);
         }
@@ -80,17 +95,21 @@ namespace UniPlayer
         /// <summary>Saves the song as an MP3 with its title and artist into the folder.</summary>
         public static async Task SaveAsync(SearchResult r, string folder)
         {
-            if (!File.Exists(ToolsUpdater.FfmpegPath))
-                await ToolsUpdater.UpdateFfmpegAsync();
-            if (!File.Exists(ToolsUpdater.FfmpegPath))
-                throw new Exception("ffmpeg could not be downloaded, so the song can't be converted to MP3.");
-
+            await EnsureFfmpegAsync();
             Directory.CreateDirectory(folder);
             var (ok, _, error) = await RunAsync(r.Url, "--no-playlist", "--no-warnings",
                 "-x", "--audio-format", "mp3", "--audio-quality", "0", "--embed-metadata",
                 "--ffmpeg-location", ToolsUpdater.FfmpegPath,
                 "-o", Path.Combine(folder, "%(title)s.%(ext)s"));
             if (!ok) throw new Exception(error);
+        }
+
+        private static async Task EnsureFfmpegAsync()
+        {
+            if (!File.Exists(ToolsUpdater.FfmpegPath))
+                await ToolsUpdater.UpdateFfmpegAsync();
+            if (!File.Exists(ToolsUpdater.FfmpegPath))
+                throw new Exception("ffmpeg could not be downloaded. Check your internet connection.");
         }
 
         /// <summary>Forgets songs played from search more than a week ago.</summary>

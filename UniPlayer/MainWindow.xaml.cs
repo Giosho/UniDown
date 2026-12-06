@@ -179,6 +179,7 @@ namespace UniPlayer
             var query = SearchBox.Text.Trim();
             if (e.Key != Key.Enter || query.Length == 0) return;
 
+            _preload?.Cancel();
             PlaylistList.SelectedIndex = -1;
             SongList.Visibility = Visibility.Collapsed;
             ResultList.ItemsSource = null;
@@ -191,12 +192,31 @@ namespace UniPlayer
                 var results = await Online.SearchAsync(query);
                 if (ResultList.Visibility != Visibility.Visible) return; // the user went back to the library meanwhile
                 ResultList.ItemsSource = results;
+                _preload = new();
+                Preload(results.Take(3).ToList(), _preload.Token);
                 EmptyText.Text = $"Nothing found for \"{query}\".";
                 EmptyText.Visibility = results.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             }
             catch (Exception ex)
             {
                 EmptyText.Text = "Search failed: " + FirstLine(ex.Message) + "\n\nCheck your internet connection and try again.";
+            }
+        }
+
+        private System.Threading.CancellationTokenSource? _preload;
+
+        // Fetches the likeliest clicks in the background, one at a time, so they start instantly.
+        private static async void Preload(List<SearchResult> top, System.Threading.CancellationToken token)
+        {
+            foreach (var r in top)
+            {
+                if (token.IsCancellationRequested) return;
+                try
+                {
+                    await Online.GetPlayableAsync(r);
+                    if (r.Status == "") r.Status = "Ready to play";
+                }
+                catch { } // a click on it will show the error
             }
         }
 
