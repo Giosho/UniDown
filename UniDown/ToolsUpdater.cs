@@ -32,12 +32,18 @@ namespace UniDown
         public static string ToolsDir =>
             Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Tools");
 
-        public static string YtDlpPath => Path.Combine(ToolsDir, "yt-dlp.exe");
+        // The unpacked yt-dlp build starts ~1-2 s faster per run than the single yt-dlp.exe,
+        // which unpacks itself every time. Older installs keep using yt-dlp.exe until the next update.
+        private static string FastYtDlpDir => Path.Combine(ToolsDir, "yt-dlp");
+        private static string FastYtDlpPath => Path.Combine(FastYtDlpDir, "yt-dlp.exe");
+        private static string OldYtDlpPath => Path.Combine(ToolsDir, "yt-dlp.exe");
+        public static string YtDlpPath =>
+            File.Exists(FastYtDlpPath) || !File.Exists(OldYtDlpPath) ? FastYtDlpPath : OldYtDlpPath;
         public static string FfmpegPath => Path.Combine(ToolsDir, "ffmpeg.exe");
         public static string Aria2cPath => Path.Combine(ToolsDir, "aria2c.exe");
 
         private const string YtDlpDownloadUrl =
-            "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe";
+            "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_win.zip";
 
         private const string FfmpegZipUrl =
             "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip";
@@ -66,7 +72,7 @@ namespace UniDown
         private const string YtDlpNightlyApi =
             "https://api.github.com/repos/yt-dlp/yt-dlp-nightly-builds/releases/latest";
         private const string YtDlpNightlyDownloadUrl =
-            "https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/latest/download/yt-dlp.exe";
+            "https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/latest/download/yt-dlp_win.zip";
 
         /// <summary>Returns the installed yt-dlp version (e.g. "2026.10.22"), or null if it can't run.</summary>
         public static async Task<string?> GetInstalledYtDlpVersionAsync()
@@ -112,7 +118,7 @@ namespace UniDown
                 try { latest = await GetLatestTagAsync(nightly ? YtDlpNightlyApi : YtDlpStableApi); }
                 catch (Exception ex) { log?.Invoke($"[update] Could not read latest version: {ex.Message}"); }
 
-                if (!force && installed != null && latest != null && !IsNewer(latest, installed))
+                if (!force && installed != null && latest != null && !IsNewer(latest, installed) && File.Exists(FastYtDlpPath))
                 {
                     log?.Invoke($"[update] yt-dlp {installed} is already current.");
                     return new(false, $"yt-dlp: up to date ({installed})");
@@ -121,10 +127,18 @@ namespace UniDown
                 log?.Invoke($"[update] Downloading yt-dlp {latest ?? "latest"} ({channel})...");
                 var bytes = await Http.GetByteArrayAsync(nightly ? YtDlpNightlyDownloadUrl : YtDlpDownloadUrl);
 
-                // Write beside the target then swap, so a half-written file never breaks yt-dlp.
-                var tmp = YtDlpPath + ".tmp";
-                await File.WriteAllBytesAsync(tmp, bytes);
-                File.Move(tmp, YtDlpPath, overwrite: true);
+                // Unpack beside the target then swap folders, so a half-written copy never breaks yt-dlp.
+                // If a yt-dlp run still holds the old folder, the move throws and the old copy stays in use.
+                DeleteDir(FastYtDlpDir + ".new");
+                DeleteDir(FastYtDlpDir + ".old");
+                using (var zip = new ZipArchive(new MemoryStream(bytes)))
+                    zip.ExtractToDirectory(FastYtDlpDir + ".new");
+                if (!File.Exists(Path.Combine(FastYtDlpDir + ".new", "yt-dlp.exe")))
+                    throw new Exception("yt-dlp.exe not found inside downloaded archive.");
+                if (Directory.Exists(FastYtDlpDir)) Directory.Move(FastYtDlpDir, FastYtDlpDir + ".old");
+                Directory.Move(FastYtDlpDir + ".new", FastYtDlpDir);
+                DeleteDir(FastYtDlpDir + ".old");
+                try { File.Delete(OldYtDlpPath); } catch { } // replaced by the folder; may still be running
 
                 var now = await GetInstalledYtDlpVersionAsync() ?? latest ?? "?";
                 log?.Invoke($"[update] yt-dlp is now {now}.");
@@ -139,9 +153,14 @@ namespace UniDown
             }
             finally
             {
-                try { File.Delete(YtDlpPath + ".tmp"); } catch { }
+                DeleteDir(FastYtDlpDir + ".new");
                 YtDlpLock.Release();
             }
+        }
+
+        private static void DeleteDir(string dir)
+        {
+            try { if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true); } catch { }
         }
 
         private static async Task<string> GetLatestTagAsync(string api)
