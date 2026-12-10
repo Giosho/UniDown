@@ -1,0 +1,17 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.giosho.uniplayer'
+version = '0.1.0'
+
+android {
+  namespace "com.giosho.uniplayer.ytdlp"
+}
+
+dependencies {
+  // yt-dlp with its own Python, and ffmpeg for MP3. GPL-3.0: https://github.com/yausername/youtubedl-android
+  implementation 'io.github.junkfood02.youtubedl-android:library:0.18.1'
+  implementation 'io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1'
+}
