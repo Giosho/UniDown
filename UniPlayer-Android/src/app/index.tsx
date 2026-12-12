@@ -5,7 +5,7 @@ import { Alert, AppState, FlatList, type LayoutRectangle, Linking, Pressable, Sc
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { formatTime, loadLibrary, makeQueue, shuffleAll, type Playlist, type Song } from '@/library';
-import { isReady, save, search, toSong, type Result } from '@/online';
+import { save, search, toSong, type Result } from '@/online';
 import { Artists, trackKey } from '@/artists';
 import { artistsIn, cleanArtist, type Track } from '@/discography';
 import { AddSheet, Art, PlaylistSheet, QueueSheet } from '@/playlist-ui';
@@ -162,24 +162,15 @@ export default function Library() {
   }
 
   function playOnline(r: Result, list: Item[], i: number, key: string) {
-    // YouTube's player stops with the screen off, so in the background only the app's own player is used.
-    if (isReady(r.id) || AppState.currentState !== 'active')
-      return withBusy(r, 'Loading…', async () => {
-        await toSong(r);
-        if (wanted.current === key) startRun(list, i);
-      });
-    // Not downloaded yet: play it in YouTube's player at once and download it meanwhile.
-    // The song before is cleared, not paused, so nothing (the lock screen, a late hand-off) can bring it back.
-    player.clear();
-    setQueue([]);
-    setYoutube(r);
-    yt.load(web, r.id);
-    setYtStatus({ t: 0, d: r.duration, playing: true });
-    setBusy((b) => ({ ...b, [r.id]: 'Downloading for offline play…' }));
-    toSong(r).then(
-      () => setBusy((b) => ({ ...b, [r.id]: 'Ready to play' })),
-      () => setBusy((b) => ({ ...b, [r.id]: '' })),
-    );
+    // Always download first, then play through the app's own player. YouTube's in-page player stops when the
+    // screen locks and Android won't let the app start audio in the background, so a song playing through it
+    // dies on lock; the app's player holds a media session and keeps going. Costs a short wait before it starts.
+    // shortcut: the YouTube in-page player (youtube-player.tsx, the `youtube`/`ytStatus` paths) is now unused —
+    // remove it if instant online playback is dropped for good.
+    return withBusy(r, 'Loading…', async () => {
+      await toSong(r);
+      if (wanted.current === key) startRun(list, i);
+    });
   }
 
   // Get the next item found and downloaded while this one plays, so it follows on at once.
