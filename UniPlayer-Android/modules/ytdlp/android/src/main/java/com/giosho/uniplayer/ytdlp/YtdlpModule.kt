@@ -11,7 +11,6 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.read
-import kotlin.concurrent.thread
 import kotlin.concurrent.write
 
 /** Search, play and save online music with yt-dlp, the same way the desktop UniPlayer does. */
@@ -38,7 +37,13 @@ class YtdlpModule : Module() {
       cacheDir.mkdirs()
       run(
         YoutubeDLRequest(url).addOption("--no-playlist").addOption("--no-warnings")
-          .addOption("-f", "bestaudio[ext=m4a]/bestaudio")
+          // shortcut: YouTube throttles the default (web) player's audio to ~1/10 speed on a phone, which
+          // has no JS engine to undo it; the ios player hands back full-speed m4a audio. `default` stays as a
+          // fallback so a song always loads. YouTube changes which clients work every few months — if online
+          // songs load slowly again switch the fast client, if they fail to load drop it (yt-dlp docs).
+          .addOption("--extractor-args", "youtube:player_client=ios,default")
+          .addOption("-f", "bestaudio[ext=m4a]/bestaudio/best")
+          .addOption("-N", "4") // download fragments in parallel
           .addOption("-o", File(cacheDir, "%(id)s.%(ext)s").path)
       )
       findCached(id)?.path ?: throw IllegalStateException("yt-dlp did not save the song")
@@ -50,6 +55,7 @@ class YtdlpModule : Module() {
       folder.mkdirs()
       val path = run(
         YoutubeDLRequest(url).addOption("--no-playlist").addOption("--no-warnings")
+          .addOption("--extractor-args", "youtube:player_client=ios,default") // full-speed audio (see play)
           .addOption("-x").addOption("--audio-format", "mp3").addOption("--audio-quality", "0")
           .addOption("--embed-metadata")
           .addOption("-o", File(folder, "%(title)s.%(ext)s").path)
@@ -65,35 +71,41 @@ class YtdlpModule : Module() {
     if (ready) return
     YoutubeDL.getInstance().init(context)
     FFmpeg.getInstance().init(context)
-    // The yt-dlp inside the library is months old and sites change often; the desktop app also uses nightly.
-    // Updated in the background so searching does not wait for GitHub.
-    val ctx = context
-    thread {
-      updating.write {
-        try {
-          YoutubeDL.getInstance().updateYoutubeDL(ctx, YoutubeDL.UpdateChannel.NIGHTLY)
-        } catch (_: Exception) {
-          // Offline or GitHub unreachable: keep the current yt-dlp.
-        }
-      }
-    }
+    // No yt-dlp update here: it would hold the write lock and make the first song wait on a GitHub download
+    // every launch. Like the desktop app, run() updates only when a call fails (sites changed).
     val weekAgo = System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
     cacheDir.listFiles()?.filter { it.lastModified() < weekAgo }?.forEach { it.delete() }
     ready = true
   }
 
-  private fun run(request: YoutubeDLRequest): String =
+  private fun run(request: YoutubeDLRequest): String {
+    init()
     try {
-      init()
-      updating.read { YoutubeDL.getInstance().execute(request, null, false, null).out }
-    } catch (t: Throwable) {
+      return updating.read { YoutubeDL.getInstance().execute(request, null, false, null).out }
+    } catch (first: Throwable) {
+      // Sites change often: update yt-dlp once and retry, the way the desktop app does. Updating here
+      // (on failure) instead of on every launch is why a normal song now starts without a GitHub wait.
+      val updated = try {
+        updating.write { YoutubeDL.getInstance().updateYoutubeDL(context, YoutubeDL.UpdateChannel.NIGHTLY) }
+        true
+      } catch (_: Throwable) {
+        false // offline or GitHub unreachable
+      }
+      if (updated) {
+        try {
+          return updating.read { YoutubeDL.getInstance().execute(request, null, false, null).out }
+        } catch (_: Throwable) {
+          // the retry failed too; report the original error below
+        }
+      }
       // Expo only shows the outer error; list every cause so the real one reaches the screen.
-      val root = generateSequence(t) { it.cause }.last()
+      val root = generateSequence(first) { it.cause }.last()
       throw IllegalStateException(
-        generateSequence(t) { it.cause }.joinToString("\n← ") { "${it.javaClass.name}: ${it.message}" } +
+        generateSequence(first) { it.cause }.joinToString("\n← ") { "${it.javaClass.name}: ${it.message}" } +
           root.stackTrace.take(4).joinToString("") { "\n  at $it" }
       )
     }
+  }
 
   private fun findCached(id: String) =
     cacheDir.listFiles()?.firstOrNull { it.name.startsWith("$id.") && !it.name.endsWith(".part") }

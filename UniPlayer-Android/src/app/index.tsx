@@ -3,6 +3,7 @@ import * as MediaLibrary from 'expo-media-library/legacy';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, AppState, FlatList, type LayoutRectangle, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, ToastAndroid, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Image } from 'expo-image';
 
 import { formatTime, loadLibrary, makeQueue, shuffleAll, type Playlist, type Song } from '@/library';
 import { save, search, toSong, type Result } from '@/online';
@@ -228,8 +229,8 @@ export default function Library() {
     try {
       const found = await search(query.trim());
       setResults(found);
-      // Only the top one: more yt-dlp downloads at once slow the phone down while a song starts.
-      preload(found.slice(0, 1), thisSearch);
+      // The likeliest taps, downloaded one at a time (never at once, which slows the phone) so they start instantly.
+      preload(found.slice(0, 3), thisSearch);
     } catch (e) {
       Alert.alert('Search failed', String(e));
     } finally {
@@ -611,6 +612,7 @@ export default function Library() {
               onPress={() => playItems(results.map((r) => ({ kind: 'online', r })), results.indexOf(item))}
               onLongPress={() => setAddFor({ kind: 'online', r: item })}
               style={[styles.row, nowKey === `yt:${item.id}` && styles.rowOn]}>
+              <Image source={{ uri: `https://i.ytimg.com/vi/${item.id}/mqdefault.jpg` }} style={styles.rowThumb} contentFit="cover" />
               <View style={styles.grow}>
                 <Text style={styles.text} numberOfLines={1}>{item.title}</Text>
                 {busy[item.id] ? (
@@ -844,6 +846,7 @@ const styles = StyleSheet.create({
   pillText: { color: C.text, fontSize: 14, fontWeight: '600' },
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 14 },
   rowOn: { backgroundColor: C.surface },
+  rowThumb: { width: 56, height: 42, borderRadius: 4, backgroundColor: '#000' },
   accentBtn: { backgroundColor: C.accent, borderRadius: 26, paddingHorizontal: 20, paddingVertical: 12 },
   small: { paddingVertical: 8, minWidth: 72 },
   moves: { flexDirection: 'row', gap: 4 },
