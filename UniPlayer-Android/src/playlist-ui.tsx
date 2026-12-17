@@ -6,7 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { nameProblem, tintOf, type MyPlaylist } from '@/playlists';
 
-export const C = { bg: '#16161C', surface: '#20202A', hover: '#2B2B38', text: '#F2F2F7', muted: '#9A9AAE', accent: '#7C5CFF', track: '#33333F', bad: '#FF7A8A' };
+export const C = { bg: '#0D0D0F', surface: '#1A1A20', hover: '#26262E', text: '#F2F2F7', muted: '#9A9AAE', accent: '#7C5CFF', track: '#2E2E38', bad: '#FF7A8A' };
 
 /** A playlist's picture: yours shows its picture or its letter on a colour; a folder shows a folder. */
 export function Art({ name, cover, mine, size }: { name: string; cover?: string; mine?: boolean; size: number }) {

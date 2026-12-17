@@ -110,7 +110,7 @@ function LyricsView({ p }: { p: Playing }) {
 /** The bar at the bottom: picture or video, the song, play/pause and next. Tap to open the player. */
 export function MiniBar({ p, c, onOpen, onVideoRect }: { p: Playing; c: Controls; onOpen: () => void; onVideoRect: (r: LayoutRectangle) => void }) {
   return (
-    <SafeAreaView edges={['bottom']} style={styles.mini}>
+    <SafeAreaView edges={[]} style={styles.mini}>{/* the tab bar below it keeps clear of the phone's buttons */}
       <Seek p={p} c={c} />
       <Pressable onPress={onOpen} style={styles.miniRow} accessibilityLabel="Open the player">
         {p.video ? (

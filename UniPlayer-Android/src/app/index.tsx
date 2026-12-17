@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 
 import { formatTime, loadLibrary, makeQueue, shuffleAll, type Playlist, type Song } from '@/library';
+import { Home, TabBar } from '@/home';
 import { save, search, toSong, type Result } from '@/online';
 import { Artists, trackKey } from '@/artists';
 import { artistsIn, cleanArtist, type Track } from '@/discography';
@@ -49,7 +50,8 @@ export default function Library() {
   const [searching, setSearching] = useState(false);
   const [busy, setBusy] = useState<Record<string, string>>({});
   const searchCount = useRef(0);
-  const [tab, setTab] = useState<'library' | 'artists'>('library');
+  const [section, setSection] = useState<'home' | 'search' | 'library'>('home'); // the bottom tab bar
+  const [findArtists, setFindArtists] = useState(false); // Search tab: songs or artists
   const [artistRequest, setArtistRequest] = useState<{ name: string; n: number } | null>(null);
   const [trackStatus, setTrackStatus] = useState<Record<string, string>>({});
   const [history, setHistory] = useState(loadHistory);
@@ -151,7 +153,7 @@ export default function Library() {
     setYoutube(null);
     setBase(start);
     player.clear();
-    for (const s of songs) player.add({ uri: s.uri });
+    for (const s of songs) player.add({ uri: s.uri, headers: s.headers });
     player.skipTo(i - start);
     player.play();
     player.setActiveForLockScreen(
@@ -163,9 +165,8 @@ export default function Library() {
   }
 
   function playOnline(r: Result, list: Item[], i: number, key: string) {
-    // Always download first, then play through the app's own player. YouTube's in-page player stops when the
-    // screen locks and Android won't let the app start audio in the background, so a song playing through it
-    // dies on lock; the app's player holds a media session and keeps going. Costs a short wait before it starts.
+    // Get the stream's link (a few tenths of a second, see online.ts), then play it through the app's own
+    // player: YouTube's in-page player stops when the screen locks, the app's player holds a media session.
     // shortcut: the YouTube in-page player (youtube-player.tsx, the `youtube`/`ytStatus` paths) is now unused —
     // remove it if instant online playback is dropped for good.
     return withBusy(r, 'Loading…', async () => {
@@ -195,7 +196,7 @@ export default function Library() {
       extra.push(s);
     }
     if (!extra.length) return;
-    for (const s of extra) player.add({ uri: s.uri });
+    for (const s of extra) player.add({ uri: s.uri, headers: s.headers });
     setQueue([...queue, ...extra]);
   }, [tick, items, base, queue, native]);
 
@@ -379,8 +380,8 @@ export default function Library() {
 
   // ---- Artists ----
   function openArtist(name: string) {
-    setResults(null);
-    setTab('artists');
+    setSection('search');
+    setFindArtists(true);
     setArtistRequest({ name: cleanArtist(name), n: Date.now() });
   }
 
@@ -567,43 +568,73 @@ export default function Library() {
       style={styles.root}
       onLayout={() => rootRef.current?.measureInWindow((x, y) => setOrigin({ x, y }))}>
     <SafeAreaView style={styles.screen} edges={['top', 'left', 'right']}>
-      <View style={styles.titleRow}>
-        <Text style={styles.title}>UniPlayer</Text>
-        <View style={styles.tabs}>
-          {(['library', 'artists'] as const).map((t) => (
+      <Text style={styles.title}>{section === 'home' ? 'Home' : section === 'search' ? 'Search' : 'Library'}</Text>
+
+      {section === 'search' && (
+        <View style={styles.chipRow}>
+          {([false, true] as const).map((artists) => (
             <Pressable
-              key={t}
-              onPress={() => {
-                setResults(null);
-                setTab(t);
-              }}
-              style={[styles.tab, tab === t && !results && styles.tabOn]}
+              key={String(artists)}
+              onPress={() => setFindArtists(artists)}
+              style={[styles.chip, findArtists === artists && styles.chipOn]}
               accessibilityRole="tab"
-              accessibilityState={{ selected: tab === t }}>
-              <Text style={styles.tabText}>{t === 'library' ? 'Library' : 'Artists'}</Text>
+              accessibilityState={{ selected: findArtists === artists }}>
+              <Text style={styles.text}>{artists ? 'Artists' : 'Songs'}</Text>
             </Pressable>
           ))}
         </View>
-      </View>
+      )}
 
-      <View style={styles.searchRow}>
-        <TextInput
-          style={styles.search}
-          value={query}
-          onChangeText={setQuery}
-          onSubmitEditing={runSearch}
-          placeholder="Search music online"
-          placeholderTextColor={C.muted}
-          returnKeyType="search"
+      {section === 'search' && !findArtists && (
+        <View style={styles.searchRow}>
+          <TextInput
+            style={styles.search}
+            value={query}
+            onChangeText={setQuery}
+            onSubmitEditing={runSearch}
+            placeholder="Search songs on YouTube"
+            placeholderTextColor={C.muted}
+            returnKeyType="search"
+          />
+          {(!!results || !!query) && (
+            <Pressable
+              accessibilityLabel="Clear the search"
+              onPress={() => {
+                setResults(null);
+                setQuery('');
+              }}
+              style={styles.clear}
+              hitSlop={8}>
+              <Text style={styles.text}>✕</Text>
+            </Pressable>
+          )}
+        </View>
+      )}
+
+      {section === 'home' ? (
+        <Home
+          views={views}
+          thumbOf={thumbOf}
+          onPlay={playItems}
+          onOpen={(key) => {
+            setSelected(key);
+            setReorder(false);
+            setSection('library');
+          }}
         />
-        {results && (
-          <Pressable accessibilityLabel="Back to library" onPress={() => setResults(null)} style={styles.small}>
-            <Text style={styles.text}>Library</Text>
-          </Pressable>
-        )}
-      </View>
-
-      {results ? (
+      ) : section === 'search' && findArtists ? (
+        <Artists
+          suggestions={artistsIn(playlists[0]?.songs.map((s) => s.title) ?? [])}
+          request={artistRequest}
+          status={trackStatus}
+          playing={nowItem?.kind === 'track' ? trackKey(nowItem.t) : null}
+          onPlay={(tracks, i) => playItems(tracks.map((t) => ({ kind: 'track', t })), i)}
+          onMore={(t) => setAddFor({ kind: 'track', t })}
+          onSaveAll={saveAlbum}
+        />
+      ) : section === 'search' && !results ? (
+        <Text style={[styles.muted, styles.empty]}>Find any song and play it right away.</Text>
+      ) : section === 'search' && results ? (
         <FlatList
           data={results}
           keyExtractor={(r) => r.id}
@@ -634,16 +665,6 @@ export default function Library() {
               </Pressable>
             </Pressable>
           )}
-        />
-      ) : tab === 'artists' ? (
-        <Artists
-          suggestions={artistsIn(playlists[0]?.songs.map((s) => s.title) ?? [])}
-          request={artistRequest}
-          status={trackStatus}
-          playing={nowItem?.kind === 'track' ? trackKey(nowItem.t) : null}
-          onPlay={(tracks, i) => playItems(tracks.map((t) => ({ kind: 'track', t })), i)}
-          onMore={(t) => setAddFor({ kind: 'track', t })}
-          onSaveAll={saveAlbum}
         />
       ) : (
         <>
@@ -758,6 +779,7 @@ export default function Library() {
           onVideoRect={(r) => setSlots((x) => ({ ...x, mini: r }))}
         />
       )}
+      <TabBar section={section} onChange={setSection} />
 
       {sheet && (
         <PlaylistSheet
@@ -772,7 +794,7 @@ export default function Library() {
         <AddSheet
           title={itemTitle(addFor)}
           mine={mine}
-          inMine={!results && tab === 'library' && !!view?.mine?.ids.includes(itemKey(addFor))}
+          inMine={section === 'library' && !!view?.mine?.ids.includes(itemKey(addFor))}
           onPlayNext={() => enqueue(addFor, true)}
           onQueue={() => enqueue(addFor, false)}
           onAdd={(p) => addTo(p, addFor)}
@@ -822,12 +844,9 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: C.bg },
   hiddenVideo: { position: 'absolute', left: 0, top: 0, width: 1, height: 1, opacity: 0 },
   center: { alignItems: 'center', justifyContent: 'center', gap: 16, padding: 24 },
-  title: { color: C.text, fontSize: 24, fontWeight: '700', paddingHorizontal: 16, paddingVertical: 12 },
-  titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingRight: 16 },
-  tabs: { flexDirection: 'row', backgroundColor: C.surface, borderRadius: 18, padding: 3 },
-  tab: { paddingHorizontal: 14, paddingVertical: 6, borderRadius: 15 },
-  tabOn: { backgroundColor: C.accent },
-  tabText: { color: C.text, fontSize: 14, fontWeight: '600' },
+  title: { color: C.text, fontSize: 28, fontWeight: '800', paddingHorizontal: 16, paddingTop: 14, paddingBottom: 12 },
+  chipRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingBottom: 12 },
+  clear: { paddingHorizontal: 6 },
   artistLink: { color: C.accent, fontWeight: '600' },
   text: { color: C.text, fontSize: 15, flexShrink: 1 },
   muted: { color: C.muted, fontSize: 13 },

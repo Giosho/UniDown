@@ -1,6 +1,6 @@
 import * as MediaLibrary from 'expo-media-library/legacy';
 
-export type Song = { id: string; uri: string; title: string; duration: number };
+export type Song = { id: string; uri: string; title: string; duration: number; headers?: Record<string, string> };
 export type Playlist = { name: string; songs: Song[]; mine?: boolean; cover?: string };
 
 /** "All songs" plus one playlist per folder (Android album), like the desktop app. */

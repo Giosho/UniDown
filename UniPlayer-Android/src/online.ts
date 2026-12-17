@@ -4,7 +4,7 @@ import type { Song } from '@/library';
 
 const Ytdlp = requireNativeModule<{
   search(query: string): Promise<string>;
-  play(url: string, id: string): Promise<string>;
+  streamInfo(url: string): Promise<string>;
   save(url: string): Promise<string>;
   warmUp(): Promise<void>;
 }>('Ytdlp');
@@ -62,7 +62,9 @@ async function quickSearch(query: string): Promise<Result[]> {
   });
   try {
     if (!r.ok) throw new Error(`YouTube answered ${r.status}`);
-    return parseQuick(await r.json());
+    const j = (await r.json()) as { responseContext?: { visitorData?: string } };
+    visitorData ||= j.responseContext?.visitorData ?? '';
+    return parseQuick(j);
   } finally {
     clearTimeout(timer);
   }
@@ -109,14 +111,62 @@ export const readySong = (id: string) => ready.get(id);
 
 /** Gets the song into the cache and returns it as something the player can play.
  *  A tap on a song that is being pre-loaded joins that download instead of starting a second one. */
+// The player API hands back a playable audio URL in a few tenths of a second, instead of starting yt-dlp's Python
+// engine, which takes several seconds on a phone (far longer if it first has to update itself). The visionOS
+// client is the one yt-dlp itself uses on a device with no JS engine: it needs no JS player and no anti-bot token.
+// shortcut: YouTube retires clients every few months; when online songs start slowly again (playerInfo returns a
+// reason and yt-dlp takes over), copy the current visionos entry from yt-dlp's INNERTUBE_CLIENTS
+// (yt_dlp/extractor/youtube/_base.py).
+const CLIENT = { clientName: 'VISIONOS', clientVersion: '1.02', deviceMake: 'Apple', deviceModel: 'RealityDevice17,1', osName: 'visionOS', osVersion: '26.5.23O471', hl: 'en' };
+const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15';
+// YouTube answers LOGIN_REQUIRED ("confirm you're not a bot") to a player request without a visitor ID — the
+// anonymous id a browser gets on its first visit. Search hands one back, so it is kept here and sent along.
+let visitorData = '';
+type Fmt = { url?: string; signatureCipher?: string; mimeType?: string; bitrate?: number };
+
+/** The stream, or why the player API couldn't give one. */
+async function playerInfo(id: string): Promise<{ url: string; headers: Record<string, string> } | string> {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), 5000);
+  try {
+    const r = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
+      method: 'POST',
+      signal: stop.signal,
+      headers: { 'Content-Type': 'application/json', 'User-Agent': UA, 'X-YouTube-Client-Name': '101', 'X-YouTube-Client-Version': CLIENT.clientVersion, ...(visitorData && { 'X-Goog-Visitor-Id': visitorData }) },
+      body: JSON.stringify({ videoId: id, context: { client: { ...CLIENT, ...(visitorData && { visitorData }) } }, contentCheckOk: true, racyCheckOk: true }),
+    });
+    if (!r.ok) return `HTTP ${r.status}`;
+    const j = (await r.json()) as { playabilityStatus?: { status?: string; reason?: string }; streamingData?: { adaptiveFormats?: Fmt[] } };
+    if (j.playabilityStatus?.status !== 'OK') return `${j.playabilityStatus?.status} ${j.playabilityStatus?.reason ?? ''}`.trim();
+    const all = (j.streamingData?.adaptiveFormats ?? []).filter((f) => f.mimeType?.startsWith('audio/'));
+    // m4a first (plays everywhere), then any other audio (webm/opus also plays on Android); best bitrate first.
+    const audio = all
+      .filter((f) => typeof f.url === 'string')
+      .sort((a, b) => Number(b.mimeType?.startsWith('audio/mp4')) - Number(a.mimeType?.startsWith('audio/mp4')) || (b.bitrate ?? 0) - (a.bitrate ?? 0))[0];
+    if (audio?.url) return { url: audio.url, headers: { 'User-Agent': UA } };
+    return `no plain audio URL (${all.length} audio, ${all.filter((f) => f.signatureCipher).length} ciphered)`;
+  } catch (e) {
+    return e instanceof Error ? e.message : 'failed'; // fall back to yt-dlp
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function toSong(r: Result): Promise<Song> {
   let song = fetching.get(r.id);
   if (!song) {
-    song = Ytdlp.play(r.url, r.id).then((path) => {
-      const s = { id: r.id, uri: `file://${path}`, title: r.title, duration: r.duration };
+    // Stream like the desktop app so a tap starts at once. The player API (above) is tried first; yt-dlp, slow
+    // to start, is the fallback for videos it can't resolve. The app plays the URL through its own player with
+    // the right headers, so it holds a media session through a screen lock.
+    // shortcut: the URL expires after a few hours — fine within a session; a stale one fails and the error
+    // clears the cache entry, so the next tap re-extracts. No offline cache for online songs now.
+    song = (async () => {
+      const api = await playerInfo(r.id);
+      const info = typeof api === 'string' ? (JSON.parse(await Ytdlp.streamInfo(r.url)) as { url: string; headers: Record<string, string> }) : api;
+      const s: Song = { id: r.id, uri: info.url, headers: info.headers, title: r.title, duration: r.duration };
       ready.set(r.id, s);
       return s;
-    });
+    })();
     fetching.set(r.id, song);
     song.catch(() => fetching.delete(r.id)); // let a later tap try again
   }

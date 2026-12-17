@@ -8,6 +8,7 @@ import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.read
@@ -31,17 +32,35 @@ class YtdlpModule : Module() {
       run(YoutubeDLRequest("ytsearch10:$query").addOption("--flat-playlist").addOption("-J").addOption("--no-warnings"))
     }
 
-    // Downloads the audio to a cache and returns the file path; streaming links from sites often stop working.
+    // Returns the direct audio URL and the headers to fetch it with, without downloading, so a song can
+    // stream and start at once (like the desktop app). The app plays it through its own player, which holds
+    // a media session on lock — unlike a web player. The client choice is explained in play().
+    AsyncFunction("streamInfo") { url: String ->
+      val out = run(
+        YoutubeDLRequest(url).addOption("--no-playlist").addOption("--no-warnings")
+          .addOption("--extractor-args", "youtube:player_client=visionos,default")
+          .addOption("-f", "bestaudio[ext=m4a]/bestaudio/best")
+          .addOption("-j") // print the chosen format's info as JSON; do not download
+      )
+      val line = out.trim().lines().lastOrNull { it.trimStart().startsWith("{") } ?: out.trim()
+      val info = JSONObject(line)
+      val fmt = info.optJSONArray("requested_downloads")?.optJSONObject(0) ?: info
+      JSONObject()
+        .put("url", fmt.getString("url"))
+        .put("headers", fmt.optJSONObject("http_headers") ?: info.optJSONObject("http_headers") ?: JSONObject())
+        .toString()
+    }
+
+    // Downloads the audio to a cache and returns the file path (used by save; kept as a fallback for streaming).
     AsyncFunction("play") { url: String, id: String ->
       findCached(id)?.let { return@AsyncFunction it.path }
       cacheDir.mkdirs()
       run(
         YoutubeDLRequest(url).addOption("--no-playlist").addOption("--no-warnings")
-          // shortcut: YouTube throttles the default (web) player's audio to ~1/10 speed on a phone, which
-          // has no JS engine to undo it; the ios player hands back full-speed m4a audio. `default` stays as a
-          // fallback so a song always loads. YouTube changes which clients work every few months — if online
-          // songs load slowly again switch the fast client, if they fail to load drop it (yt-dlp docs).
-          .addOption("--extractor-args", "youtube:player_client=ios,default")
+          // shortcut: visionos is yt-dlp's own pick on a device with no JS engine (no JS player, no anti-bot
+          // token); ios now needs a token. `default` stays as a fallback. YouTube retires clients every few
+          // months — check _DEFAULT_JSLESS_CLIENTS in yt-dlp's youtube/_video.py when songs stop loading.
+          .addOption("--extractor-args", "youtube:player_client=visionos,default")
           .addOption("-f", "bestaudio[ext=m4a]/bestaudio/best")
           .addOption("-N", "4") // download fragments in parallel
           .addOption("-o", File(cacheDir, "%(id)s.%(ext)s").path)
@@ -55,7 +74,7 @@ class YtdlpModule : Module() {
       folder.mkdirs()
       val path = run(
         YoutubeDLRequest(url).addOption("--no-playlist").addOption("--no-warnings")
-          .addOption("--extractor-args", "youtube:player_client=ios,default") // full-speed audio (see play)
+          .addOption("--extractor-args", "youtube:player_client=visionos,default") // full-speed audio (see play)
           .addOption("-x").addOption("--audio-format", "mp3").addOption("--audio-quality", "0")
           .addOption("--embed-metadata")
           .addOption("-o", File(folder, "%(title)s.%(ext)s").path)
