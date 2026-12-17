@@ -11,6 +11,8 @@ namespace UniPlayer
         public string LastSong { get; set; } = "";
         public bool Shuffle { get; set; }
         public RepeatMode Repeat { get; set; }
+        public double[]? Window { get; set; } // left, top, width, height when last closed
+        public bool Maximized { get; set; }
 
         private static readonly string Dir =
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "UniPlayer");

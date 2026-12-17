@@ -7,6 +7,35 @@
                 <ResourceDictionary Source="Theme.xaml"/>
             </ResourceDictionary.MergedDictionaries>
 
+            <!-- UniPlayer's darker, flatter look; UniDown keeps Theme.xaml's colours. -->
+            <SolidColorBrush x:Key="BgBrush" Color="#0D0D0F"/>
+            <SolidColorBrush x:Key="SurfaceBrush" Color="#141418"/>
+            <SolidColorBrush x:Key="SurfaceHoverBrush" Color="#212129"/>
+            <SolidColorBrush x:Key="BorderBrushX" Color="#1F1F26"/>
+            <SolidColorBrush x:Key="TrackBrush" Color="#2E2E38"/>
+
+            <!-- Side bar links: Home, Search. -->
+            <Style x:Key="NavBtn" TargetType="{x:Type Button}">
+                <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+                <Setter Property="FontSize" Value="14"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="{x:Type Button}">
+                            <Border x:Name="Bd" CornerRadius="8" Padding="12,9" Background="Transparent">
+                                <ContentPresenter VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SurfaceHoverBrush}"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
             <SolidColorBrush x:Key="RowSelectedBrush" Color="#2E2752"/>
             <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
 
