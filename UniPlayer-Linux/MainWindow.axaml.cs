@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -48,6 +49,12 @@ namespace UniPlayer
 
             try
             {
+                // Linux's VLC packages (Ubuntu's libvlc5, Fedora's vlc-libs) ship only libvlc.so.5; the plain libvlc.so
+                // LibVLCSharp asks for comes with libvlc-dev, which people don't install. Unknown names: the usual search.
+                if (OperatingSystem.IsLinux())
+                    NativeLibrary.SetDllImportResolver(typeof(LibVLC).Assembly, (name, _, _) =>
+                        name == "libvlc" && NativeLibrary.TryLoad("libvlc.so.5", out var vlc) ? vlc :
+                        name == "libvlccore" && NativeLibrary.TryLoad("libvlccore.so.9", out var core) ? core : IntPtr.Zero);
                 Core.Initialize();
                 _vlc = new LibVLC();
                 _player = new MediaPlayer(_vlc);
