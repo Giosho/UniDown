@@ -2,23 +2,53 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="using:UniPlayer"
         x:Class="UniPlayer.MainWindow"
-        Title="UniPlayer" Width="1200" Height="800" MinWidth="900" MinHeight="600"
+        Title="UniPlayer" Width="1200" Height="800" MinWidth="360" MinHeight="480"
         Icon="/Assets/UniDown.ico">
-    <Grid RowDefinitions="*,Auto">
+    <!-- Below 700 px wide (a phone, or a small window) the phone layout takes over: see ApplyLayout. -->
+    <Window.Resources>
+        <x:Double x:Key="CardSize">160</x:Double>
+        <DataTemplate x:Key="PhoneSong">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Right" Text="{Binding Length}" Classes="small" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                <StackPanel>
+                    <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Text="{Binding Artist}" Classes="small" TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
+            </DockPanel>
+        </DataTemplate>
+        <DataTemplate x:Key="PhoneResult">
+            <DockPanel>
+                <Border DockPanel.Dock="Left" Width="64" Height="36" CornerRadius="4" ClipToBounds="True" Margin="0,0,10,0"
+                        Background="{StaticResource Hover}">
+                    <Image local:WebImage.Url="{Binding Thumb}" Stretch="UniformToFill"/>
+                </Border>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Classes="small" TextTrimming="CharacterEllipsis">
+                        <Run Text="{Binding Artist}"/><Run Text=" · "/><Run Text="{Binding Length}"/>
+                    </TextBlock>
+                    <TextBlock Text="{Binding Status}" Classes="status"
+                               IsVisible="{Binding Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                </StackPanel>
+            </DockPanel>
+        </DataTemplate>
+    </Window.Resources>
+
+    <Grid RowDefinitions="*,Auto,Auto">
         <Grid ColumnDefinitions="240,*">
 
             <!-- ===================== SIDE BAR: Home, Search and every playlist ===================== -->
-            <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0"
+            <Border x:Name="Sidebar" Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0"
                     Padding="10,16,10,10">
                 <DockPanel>
                     <TextBlock DockPanel.Dock="Top" Text="UniPlayer" FontSize="22" FontWeight="Bold" Margin="12,0,0,14"/>
-                    <Button DockPanel.Dock="Top" Classes="nav" Click="Home_Click">
+                    <Button x:Name="HomeNav" DockPanel.Dock="Top" Classes="nav" Click="Home_Click">
                         <StackPanel Orientation="Horizontal" Spacing="14">
                             <PathIcon Data="{StaticResource HomeGlyph}"/>
                             <TextBlock Text="Home"/>
                         </StackPanel>
                     </Button>
-                    <Button DockPanel.Dock="Top" Classes="nav" Click="SearchNav_Click">
+                    <Button x:Name="SearchNav" DockPanel.Dock="Top" Classes="nav" Click="SearchNav_Click">
                         <StackPanel Orientation="Horizontal" Spacing="14">
                             <PathIcon Data="{StaticResource SearchGlyph}"/>
                             <TextBlock Text="Search"/>
@@ -33,6 +63,12 @@
                             <StackPanel Orientation="Horizontal" Spacing="14">
                                 <PathIcon Data="{StaticResource PlusGlyph}"/>
                                 <TextBlock Text="New playlist"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="PhoneFolderButton" Classes="nav" Click="ChooseFolder_Click" IsVisible="False">
+                            <StackPanel Orientation="Horizontal" Spacing="14">
+                                <PathIcon Data="{StaticResource FolderGlyph}"/>
+                                <TextBlock Text="Music folder"/>
                             </StackPanel>
                         </Button>
                     </StackPanel>
@@ -54,10 +90,10 @@
                 </DockPanel>
             </Border>
 
-            <DockPanel Grid.Column="1" Margin="24,16,16,0">
+            <DockPanel x:Name="MainArea" Grid.Column="1" Margin="24,16,16,0">
                 <!-- The top bar: search, and where your music is. -->
                 <!-- The search box takes up to 460 px and shrinks first when the window is narrow. -->
-                <Grid DockPanel.Dock="Top" Margin="0,0,0,16">
+                <Grid x:Name="TopBar" DockPanel.Dock="Top" Margin="0,0,0,16">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" MaxWidth="460"/>
                         <ColumnDefinition Width="0.01*"/>
@@ -65,7 +101,7 @@
                     </Grid.ColumnDefinitions>
                     <TextBox x:Name="SearchBox" VerticalContentAlignment="Center"
                              PlaceholderText="Search for music online and press Enter" KeyDown="SearchBox_KeyDown"/>
-                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="12,0,0,0">
+                    <StackPanel x:Name="FolderBar" Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="12,0,0,0">
                         <TextBlock x:Name="FolderText" Classes="muted" VerticalAlignment="Center" MaxWidth="200"
                                    TextTrimming="CharacterEllipsis" Margin="0,0,6,0" ToolTip.Tip="{Binding $self.Text}"/>
                         <Button Classes="ghost" Content="Music folder" Click="ChooseFolder_Click"/>
@@ -75,7 +111,7 @@
 
                 <!-- Above a playlist's songs. -->
                 <DockPanel x:Name="PlaylistHeader" DockPanel.Dock="Top" Margin="6,0,6,12" IsVisible="False">
-                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <StackPanel x:Name="HeaderButtons" DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                         <Button Classes="accent" Click="PlayPlaylist_Click" ToolTip.Tip="Play from the start">
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <PathIcon Data="{StaticResource PlayGlyph}" Width="12" Height="12"/>
@@ -109,8 +145,9 @@
                         </ListBox.ItemsPanel>
                         <ListBox.ItemTemplate>
                             <DataTemplate>
-                                <StackPanel Width="160">
-                                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Art}" Width="160" Height="160"/>
+                                <StackPanel Width="{DynamicResource CardSize}">
+                                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Art}"
+                                                    Width="{DynamicResource CardSize}" Height="{DynamicResource CardSize}"/>
                                     <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Margin="0,8,0,0"
                                                TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}"/>
                                     <TextBlock Text="{Binding Count}" Classes="small"/>
@@ -119,7 +156,7 @@
                         </ListBox.ItemTemplate>
                     </ListBox>
 
-                    <ListBox x:Name="SongList" IsVisible="False" DoubleTapped="SongList_DoubleTapped" KeyDown="SongList_KeyDown">
+                    <ListBox x:Name="SongList" IsVisible="False" DoubleTapped="SongList_DoubleTapped" Tapped="SongList_Tapped" KeyDown="SongList_KeyDown">
                         <ListBox.ContextMenu>
                             <ContextMenu Opening="SongMenu_Opening"/>
                         </ListBox.ContextMenu>
@@ -135,7 +172,7 @@
                         </ListBox.ItemTemplate>
                     </ListBox>
 
-                    <ListBox x:Name="ResultList" IsVisible="False" DoubleTapped="ResultList_DoubleTapped">
+                    <ListBox x:Name="ResultList" IsVisible="False" DoubleTapped="ResultList_DoubleTapped" Tapped="ResultList_Tapped">
                         <ListBox.ItemTemplate>
                             <DataTemplate>
                                 <Grid ColumnDefinitions="Auto,*,0.5*,60,Auto">
@@ -168,8 +205,8 @@
         <!-- ===================== PLAYER BAR ===================== -->
         <Border Grid.Row="1" Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0"
                 Padding="16,10">
-            <Grid ColumnDefinitions="260,*,180">
-                <DockPanel VerticalAlignment="Center" Margin="0,0,16,0">
+            <Grid x:Name="PlayerGrid" ColumnDefinitions="260,*,180" RowDefinitions="Auto,Auto">
+                <DockPanel x:Name="NowInfo" Grid.RowSpan="2" VerticalAlignment="Center" Margin="0,0,16,0">
                     <Border DockPanel.Dock="Left" Width="44" Height="44" CornerRadius="6" ClipToBounds="True" Margin="0,0,10,0"
                             Background="{StaticResource Bg}">
                         <Image x:Name="BarCover" Stretch="UniformToFill"/>
@@ -180,41 +217,64 @@
                     </StackPanel>
                 </DockPanel>
 
-                <StackPanel Grid.Column="1">
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="4">
-                        <Button x:Name="ShuffleButton" Classes="icon" Click="Shuffle_Click" ToolTip.Tip="Shuffle">
-                            <PathIcon Data="{StaticResource ShuffleGlyph}"/>
-                        </Button>
-                        <Button Classes="icon" Click="Previous_Click" ToolTip.Tip="Previous">
-                            <PathIcon Data="{StaticResource PreviousGlyph}"/>
-                        </Button>
-                        <Button Classes="play" Click="PlayPause_Click" ToolTip.Tip="Play / pause (Space)">
-                            <PathIcon x:Name="PlayIcon" Data="{StaticResource PlayGlyph}"/>
-                        </Button>
-                        <Button Classes="icon" Click="Next_Click" ToolTip.Tip="Next">
-                            <PathIcon Data="{StaticResource NextGlyph}"/>
-                        </Button>
-                        <Button x:Name="RepeatButton" Classes="icon" Click="Repeat_Click" ToolTip.Tip="Repeat">
-                            <Panel>
-                                <PathIcon Data="{StaticResource RepeatGlyph}"/>
-                                <TextBlock x:Name="RepeatOneMark" Text="1" FontSize="9" FontWeight="Bold" IsVisible="False"
-                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            </Panel>
-                        </Button>
-                    </StackPanel>
-                    <Grid ColumnDefinitions="44,*,44" Margin="0,2,0,0">
-                        <TextBlock x:Name="PositionText" Text="0:00" Classes="small" VerticalAlignment="Center"/>
-                        <Slider x:Name="SeekSlider" Grid.Column="1" Maximum="1" ValueChanged="Seek_Changed"/>
-                        <TextBlock x:Name="DurationText" Grid.Column="2" Text="0:00" Classes="small" TextAlignment="Right"
-                                   VerticalAlignment="Center"/>
-                    </Grid>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="4">
+                    <Button x:Name="ShuffleButton" Classes="icon" Click="Shuffle_Click" ToolTip.Tip="Shuffle">
+                        <PathIcon Data="{StaticResource ShuffleGlyph}"/>
+                    </Button>
+                    <Button Classes="icon" Click="Previous_Click" ToolTip.Tip="Previous">
+                        <PathIcon Data="{StaticResource PreviousGlyph}"/>
+                    </Button>
+                    <Button Classes="play" Click="PlayPause_Click" ToolTip.Tip="Play / pause (Space)">
+                        <PathIcon x:Name="PlayIcon" Data="{StaticResource PlayGlyph}"/>
+                    </Button>
+                    <Button Classes="icon" Click="Next_Click" ToolTip.Tip="Next">
+                        <PathIcon Data="{StaticResource NextGlyph}"/>
+                    </Button>
+                    <Button x:Name="RepeatButton" Classes="icon" Click="Repeat_Click" ToolTip.Tip="Repeat">
+                        <Panel>
+                            <PathIcon Data="{StaticResource RepeatGlyph}"/>
+                            <TextBlock x:Name="RepeatOneMark" Text="1" FontSize="9" FontWeight="Bold" IsVisible="False"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Panel>
+                    </Button>
                 </StackPanel>
+                <Grid x:Name="SeekRow" Grid.Row="1" Grid.Column="1" ColumnDefinitions="44,*,44" Margin="0,2,0,0">
+                    <TextBlock x:Name="PositionText" Text="0:00" Classes="small" VerticalAlignment="Center"/>
+                    <Slider x:Name="SeekSlider" Grid.Column="1" Maximum="1" ValueChanged="Seek_Changed"/>
+                    <TextBlock x:Name="DurationText" Grid.Column="2" Text="0:00" Classes="small" TextAlignment="Right"
+                               VerticalAlignment="Center"/>
+                </Grid>
 
-                <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Spacing="8">
+                <StackPanel x:Name="VolumeBar" Grid.Column="2" Grid.RowSpan="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Spacing="8">
                     <PathIcon Data="{StaticResource VolumeGlyph}" Foreground="{StaticResource Muted}"/>
                     <Slider x:Name="VolumeSlider" Width="110" Maximum="1" ValueChanged="Volume_Changed"/>
                 </StackPanel>
             </Grid>
+        </Border>
+
+        <!-- ===================== TABS: on a phone, in place of the side bar ===================== -->
+        <Border x:Name="TabBar" Grid.Row="2" IsVisible="False" Background="{StaticResource Surface}"
+                BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0">
+            <UniformGrid Columns="3">
+                <Button x:Name="HomeTab" Classes="tab on" Click="Home_Click">
+                    <StackPanel Spacing="3">
+                        <PathIcon Data="{StaticResource HomeGlyph}" HorizontalAlignment="Center"/>
+                        <TextBlock Text="Home" HorizontalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+                <Button x:Name="SearchTab" Classes="tab" Click="SearchNav_Click">
+                    <StackPanel Spacing="3">
+                        <PathIcon Data="{StaticResource SearchGlyph}" HorizontalAlignment="Center"/>
+                        <TextBlock Text="Search" HorizontalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+                <Button x:Name="LibraryTab" Classes="tab" Click="LibraryTab_Click">
+                    <StackPanel Spacing="3">
+                        <PathIcon Data="{StaticResource LibraryGlyph}" HorizontalAlignment="Center"/>
+                        <TextBlock Text="Library" HorizontalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+            </UniformGrid>
         </Border>
     </Grid>
 </Window>

@@ -33,6 +33,12 @@
     <PackageReference Include="TagLibSharp" Version="2.3.0" />
   </ItemGroup>
 
+  <!-- In the download: the script that adds UniPlayer to the app list, and its icon. -->
+  <ItemGroup>
+    <None Include="install.sh" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\UniPlayer-Android\assets\images\icon.png" Link="uniplayer.png" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <!-- VLC itself, only to try the app on Windows; Linux uses the system's VLC (sudo apt install vlc). -->
   <ItemGroup Condition="'$(OS)' == 'Windows_NT' And '$(RuntimeIdentifier)' == ''">
     <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.24" />

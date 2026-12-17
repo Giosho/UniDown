@@ -8,8 +8,10 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Controls.Templates;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using LibVLCSharp.Shared;
 
 namespace UniPlayer
@@ -17,7 +19,7 @@ namespace UniPlayer
     // The Linux face of UniPlayer: same library, playlists, search and queue as the Windows app (shared files),
     // with VLC for sound. Online songs stream straight from YouTube's link, so they start at once.
     // shortcut: no artist pages, found covers, Save as MP3, tray icon or media keys (MPRIS) yet; add them from the
-    // Windows app (MainWindow.xaml.cs) when Linux users ask.
+    // Windows app (MainWindow.xaml.cs) when Linux users ask. The phone layout has no full-screen Now playing either.
     public partial class MainWindow : Window
     {
         private readonly LibVLC? _vlc;
@@ -34,6 +36,9 @@ namespace UniPlayer
         private bool _ticking;                  // the timer, not the user, is moving the seek bar
         private int _searchCount;
         private bool _confirmDelete;
+        private bool _phone;                    // the phone layout: tabs along the bottom, a small player
+        private string _tab = "home";           // the phone's open tab: home, search or library
+        private readonly IDataTemplate? _wideSong, _wideResult;
 
         public MainWindow()
         {
@@ -52,6 +57,7 @@ namespace UniPlayer
             catch (Exception ex)
             {
                 // libvlc comes with VLC; Linux has no other way to get it.
+                Console.Error.WriteLine("UniPlayer: VLC didn't load: " + ex.Message); // the release check looks for this
                 _vlcProblem = "UniPlayer plays sound through VLC, which isn't installed.\n\n" +
                               "Install it (on Ubuntu or Debian: sudo apt install vlc), then open UniPlayer again.\n\n" + ex.Message;
             }
@@ -61,6 +67,9 @@ namespace UniPlayer
             _queue.Repeat = _settings.Repeat;
             UpdateModeButtons();
             RestoreWindow();
+            _wideSong = SongList.ItemTemplate;
+            _wideResult = ResultList.ItemTemplate;
+            SizeChanged += (_, e) => ApplyLayout(e.NewSize.Width);
 
             // Space plays and pauses anywhere but in a text box (tunnel: before buttons and lists take it).
             AddHandler(KeyDownEvent, (_, e) =>
@@ -125,13 +134,79 @@ namespace UniPlayer
             ShowOnly(HomeList);
         }
 
-        private void Home_Click(object? sender, RoutedEventArgs e) => ShowHome();
+        private void Home_Click(object? sender, RoutedEventArgs e)
+        {
+            _tab = "home";
+            ShowHome();
+            ShowTab();
+        }
 
         private void SearchNav_Click(object? sender, RoutedEventArgs e)
         {
+            _tab = "search";
+            if (_phone)
+            {
+                PlaylistList.SelectedItem = null;
+                ShowOnly(ResultList, ResultList.ItemsSource is List<SearchResult> { Count: > 0 } ? "" : "Search for music online.");
+                ShowTab();
+            }
             SearchBox.Focus();
             SearchBox.SelectAll();
         }
+
+        // The phone's Library tab: your playlists and folders, full width; one opens its songs.
+        private void LibraryTab_Click(object? sender, RoutedEventArgs e)
+        {
+            _tab = "library";
+            PlaylistList.SelectedItem = null;
+            ShowTab();
+        }
+
+        // Narrow (a phone, or a small window): the phone app's layout, with tabs along the bottom and a small player.
+        private void ApplyLayout(double width)
+        {
+            FolderText.IsVisible = width >= 1100;
+            var phone = width < 700;
+            if (phone == _phone) return;
+            _phone = phone;
+            if (phone) _tab = ResultList.IsVisible ? "search" : "home";
+
+            foreach (var c in new Control[] { HomeNav, SearchNav, FolderBar, ShuffleButton, RepeatButton, VolumeBar }) c.IsVisible = !phone;
+            TabBar.IsVisible = PhoneFolderButton.IsVisible = phone;
+            Grid.SetColumnSpan(Sidebar, phone ? 2 : 1);
+            Grid.SetColumn(MainArea, phone ? 0 : 1);
+            Grid.SetColumnSpan(MainArea, phone ? 2 : 1);
+            MainArea.Margin = phone ? new Thickness(12, 12, 12, 0) : new Thickness(24, 16, 16, 0);
+            DockPanel.SetDock(HeaderButtons, phone ? Dock.Bottom : Dock.Right);
+            HeaderButtons.Margin = new Thickness(0, phone ? 12 : 0, 0, 0);
+            Resources["CardSize"] = phone ? 140.0 : 160.0;
+            SongList.ItemTemplate = phone ? (IDataTemplate)Resources["PhoneSong"]! : _wideSong;
+            ResultList.ItemTemplate = phone ? (IDataTemplate)Resources["PhoneResult"]! : _wideResult;
+
+            // The player: song and buttons on one line, the seek bar under them across the whole width.
+            PlayerGrid.ColumnDefinitions[0].Width = phone ? GridLength.Star : new GridLength(260);
+            PlayerGrid.ColumnDefinitions[1].Width = phone ? GridLength.Auto : GridLength.Star;
+            PlayerGrid.ColumnDefinitions[2].Width = new GridLength(phone ? 0 : 180);
+            Grid.SetRowSpan(NowInfo, phone ? 1 : 2);
+            Grid.SetColumn(SeekRow, phone ? 0 : 1);
+            Grid.SetColumnSpan(SeekRow, phone ? 2 : 1);
+            ShowTab();
+        }
+
+        // On a phone the Library tab shows the playlists in place of everything else, until one is opened.
+        private void ShowTab()
+        {
+            var lists = _phone && _tab == "library" && PlaylistList.SelectedItem == null;
+            Sidebar.IsVisible = !_phone || lists;
+            MainArea.IsVisible = !lists;
+            TopBar.IsVisible = !_phone || _tab == "search";
+            HomeTab.Classes.Set("on", _tab == "home");
+            SearchTab.Classes.Set("on", _tab == "search");
+            LibraryTab.Classes.Set("on", _tab == "library");
+        }
+
+        // A tap on a song itself (not the scroll bar).
+        private static bool OnItem(RoutedEventArgs e) => (e.Source as Visual)?.FindAncestorOfType<ListBoxItem>(includeSelf: true) != null;
 
         // A card on Home opens that playlist, as if picked in the side bar.
         private void HomeList_SelectionChanged(object? sender, SelectionChangedEventArgs e)
@@ -156,6 +231,7 @@ namespace UniPlayer
             DeletePlaylistButton.IsVisible = list.Mine;
             _confirmDelete = false;
             DeletePlaylistButton.Content = "Delete playlist";
+            ShowTab();
         }
 
         private async void ChooseFolder_Click(object? sender, RoutedEventArgs e)
@@ -285,6 +361,13 @@ namespace UniPlayer
             }
         }
 
+        // On a phone one tap plays, as in the phone app.
+        private async void ResultList_Tapped(object? sender, TappedEventArgs e)
+        {
+            if (_phone && OnItem(e) && ResultList.SelectedItem is SearchResult r)
+                await PlayResultAsync(r, ResultList.ItemsSource as List<SearchResult>);
+        }
+
         private async void ResultPlay_Click(object? sender, RoutedEventArgs e)
         {
             if ((sender as Button)?.Tag is not SearchResult r) return;
@@ -293,7 +376,7 @@ namespace UniPlayer
 
         private async void ResultList_DoubleTapped(object? sender, TappedEventArgs e)
         {
-            if (ResultList.SelectedItem is SearchResult r) await PlayResultAsync(r, ResultList.ItemsSource as List<SearchResult>);
+            if (!_phone && ResultList.SelectedItem is SearchResult r) await PlayResultAsync(r, ResultList.ItemsSource as List<SearchResult>);
         }
 
         // =========================
@@ -380,7 +463,15 @@ namespace UniPlayer
             if (previous != null) PlaySong(previous);
         }
 
-        private void SongList_DoubleTapped(object? sender, TappedEventArgs e) => PlaySelectedSong();
+        private void SongList_DoubleTapped(object? sender, TappedEventArgs e)
+        {
+            if (!_phone) PlaySelectedSong();
+        }
+
+        private void SongList_Tapped(object? sender, TappedEventArgs e)
+        {
+            if (_phone && OnItem(e)) PlaySelectedSong();
+        }
 
         private void SongList_KeyDown(object? sender, KeyEventArgs e)
         {
