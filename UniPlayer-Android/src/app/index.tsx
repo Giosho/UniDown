@@ -1,6 +1,6 @@
 import { createAudioPlaylist, setAudioModeAsync, useAudioPlaylistStatus, type AudioPlaylistLoopMode } from 'expo-audio';
 import * as MediaLibrary from 'expo-media-library/legacy';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, AppState, FlatList, type LayoutRectangle, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, ToastAndroid, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
@@ -282,23 +282,26 @@ export default function Library() {
   }
 
   // ---- What the library shows ----
-  const byId = new Map(playlists[0]?.songs.map((s) => [s.id, s]));
-  // A phone song from the history or a playlist is looked up fresh, so a deleted one just drops out.
-  const fresh = (i: Item): Item[] => (i.kind !== 'song' ? [i] : byId.has(i.song.id) ? [song(byId.get(i.song.id)!)] : []);
-  const views: View_[] = [
-    ...playlists.slice(0, 1).map((p) => ({ key: `folder:${p.name}`, name: p.name, kind: 'FOLDER' as const, rows: p.songs.map(song) })),
-    { key: 'history:Recently played', name: 'Recently played', kind: 'HISTORY', rows: recent(history).flatMap(fresh) },
-    { key: 'history:Most played', name: 'Most played', kind: 'HISTORY', rows: most(history).flatMap(fresh) },
-    ...playlists.slice(1).map((p) => ({ key: `folder:${p.name}`, name: p.name, kind: 'FOLDER' as const, rows: p.songs.map(song) })),
-    ...mine.map((m) => ({
-      key: `mine:${m.name}`,
-      name: m.name,
-      kind: 'PLAYLIST' as const,
-      cover: m.cover,
-      mine: m,
-      rows: m.ids.flatMap((id) => (byId.has(id) ? [song(byId.get(id)!)] : m.online?.[id] ? [m.online[id]] : [])),
-    })),
-  ];
+  // Rebuilt only when the library changes, not on every playback tick (status updates several times a second).
+  const views = useMemo<View_[]>(() => {
+    const byId = new Map(playlists[0]?.songs.map((s) => [s.id, s]));
+    // A phone song from the history or a playlist is looked up fresh, so a deleted one just drops out.
+    const fresh = (i: Item): Item[] => (i.kind !== 'song' ? [i] : byId.has(i.song.id) ? [song(byId.get(i.song.id)!)] : []);
+    return [
+      ...playlists.slice(0, 1).map((p) => ({ key: `folder:${p.name}`, name: p.name, kind: 'FOLDER' as const, rows: p.songs.map(song) })),
+      { key: 'history:Recently played', name: 'Recently played', kind: 'HISTORY' as const, rows: recent(history).flatMap(fresh) },
+      { key: 'history:Most played', name: 'Most played', kind: 'HISTORY' as const, rows: most(history).flatMap(fresh) },
+      ...playlists.slice(1).map((p) => ({ key: `folder:${p.name}`, name: p.name, kind: 'FOLDER' as const, rows: p.songs.map(song) })),
+      ...mine.map((m) => ({
+        key: `mine:${m.name}`,
+        name: m.name,
+        kind: 'PLAYLIST' as const,
+        cover: m.cover,
+        mine: m,
+        rows: m.ids.flatMap((id) => (byId.has(id) ? [song(byId.get(id)!)] : m.online?.[id] ? [m.online[id]] : [])),
+      })),
+    ];
+  }, [playlists, history, mine]);
   const view = views.find((v) => v.key === selected) ?? views[0];
   const rows = view?.rows ?? [];
 

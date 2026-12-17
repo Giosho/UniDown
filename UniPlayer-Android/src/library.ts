@@ -17,7 +17,9 @@ export async function loadLibrary(): Promise<Playlist[]> {
     const song = { id: a.id, uri: a.uri, title: a.filename.replace(/\.[^.]+$/, ''), duration: a.duration };
     all.push(song);
     const folder = (a.albumId && names.get(a.albumId)) || 'Other';
-    byFolder.set(folder, [...(byFolder.get(folder) ?? []), song]);
+    let list = byFolder.get(folder);
+    if (!list) byFolder.set(folder, (list = []));
+    list.push(song); // not [...old, song]: that copied the whole folder per song (O(n²))
   }
   const folders = [...byFolder]
     .sort(([x], [y]) => x.localeCompare(y))
