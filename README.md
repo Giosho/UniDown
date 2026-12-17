@@ -12,6 +12,19 @@ The installer is small. On first launch UniDown downloads what it needs (the .NE
 
 The installer is not code-signed yet, so Windows may show a blue SmartScreen warning: click **More info**, then **Run anyway**. You can check the file against the SHA-256 listed on the website.
 
+## UniPlayer
+
+UniPlayer is a free music player from the same repository: your music folder and playlists, plus songs from YouTube that start playing in a few seconds.
+
+| For | Download |
+|---|---|
+| Windows 10/11 (64-bit) | [UniPlayer-Setup.exe](https://github.com/Giosho/UniDown/releases/download/uniplayer-v0.3.1/UniPlayer-Setup.exe) |
+| Linux PCs (64-bit) | [UniPlayer-0.3.1-linux-x64.tar.gz](https://github.com/Giosho/UniDown/releases/download/uniplayer-v0.3.1/UniPlayer-0.3.1-linux-x64.tar.gz) |
+| Linux phones and ARM computers (PinePhone, Librem 5, Raspberry Pi 4/5) | [UniPlayer-0.3.1-linux-arm64.tar.gz](https://github.com/Giosho/UniDown/releases/download/uniplayer-v0.3.1/UniPlayer-0.3.1-linux-arm64.tar.gz) |
+| Android | [UniPlayer-0.13.0.apk](https://github.com/Giosho/UniDown/releases/download/android-v0.13.0/UniPlayer-0.13.0.apk) |
+
+On Linux, install VLC first (`sudo apt install vlc` on Ubuntu, Debian and Mobian), unpack the file, then run `sh UniPlayer/install.sh` to add UniPlayer to your app list. On Android, allow installing apps from your browser when asked. The Windows installer is not code-signed yet either, so expect the same SmartScreen warning as UniDown's. Older versions: [all UniPlayer releases](https://github.com/Giosho/UniDown/releases?q=uniplayer&expanded=true).
+
 ## Build
 
 Needs the .NET 8 SDK and [Inno Setup 6](https://jrsoftware.org/isinfo.php).
@@ -29,6 +42,9 @@ The installer is written to `UniDown/Installer-web/UniDown-Setup.exe`.
 - `UniDown/` – the WPF app and the Inno Setup scripts (`UniDown-Web.iss` is the small web installer, `UniDown.iss` the full offline one, which expects yt-dlp, ffmpeg and aria2c in `UniDown/Tools/`)
 - `site-cf/` – the website on Cloudflare Pages, with a D1 database for likes and feedback
 - `website/` – an older self-hosted version of the site
+- `UniPlayer/` – UniPlayer for Windows (WPF)
+- `UniPlayer-Linux/` – UniPlayer for Linux PCs and phones (Avalonia), sharing its library, search and queue code with `UniPlayer/`
+- `UniPlayer-Android/` – UniPlayer for Android (Expo / React Native)
 
 ## Code signing policy
 
