@@ -2,6 +2,7 @@
 # and must match MyAppVersion in that app's installer script:
 #   UniDown:   git tag v1.1.1 && git push origin v1.1.1            (UniDown/UniDown-Web.iss)
 #   UniPlayer: git tag uniplayer-v0.1.0 && git push origin uniplayer-v0.1.0   (UniPlayer/UniPlayer.iss)
+# A UniPlayer tag also builds UniPlayer for Linux (UniPlayer-Linux/) and adds it to the same release.
 name: Release
 
 on:
@@ -78,3 +79,38 @@ jobs:
           # Only UniDown is "latest": the website's GitHub link downloads UniDown-Setup.exe from the latest release.
           $latest = if ($env:APP -eq "UniDown") { "--latest" } else { "--latest=false" }
           gh release create "${{ github.ref_name }}" @files --title "$env:APP $env:VERSION" $latest --notes $notes
+
+  # UniPlayer for Linux: one self-contained folder in a .tar.gz, checked to start before it is added.
+  linux:
+    if: startsWith(github.ref_name, 'uniplayer-v')
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Publish the app
+        run: dotnet publish UniPlayer-Linux/UniPlayer-Linux.csproj -c Release -r linux-x64 --self-contained true -o out/UniPlayer
+
+      # On a virtual screen, with VLC as a user would have it: still running after 20 s means it started.
+      - name: Check it starts
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q vlc xvfb libice6 libsm6
+          timeout 20 xvfb-run -a out/UniPlayer/UniPlayer || [ $? -eq 124 ]
+
+      - name: Add it to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#uniplayer-v}"
+          file="UniPlayer-$version-linux-x64.tar.gz"
+          tar -czf "$file" -C out UniPlayer
+          gh release upload "$GITHUB_REF_NAME" "$file"
+          body="$(gh release view "$GITHUB_REF_NAME" --json body -q .body)"
+          gh release edit "$GITHUB_REF_NAME" --notes "$body
+
+          Linux (64-bit): $file. Needs VLC (Ubuntu/Debian: sudo apt install vlc). Unpack it and run UniPlayer/UniPlayer.
+          - $file: $(sha256sum "$file" | cut -d' ' -f1 | tr a-f A-F)"

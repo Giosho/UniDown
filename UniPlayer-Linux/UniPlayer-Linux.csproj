@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- UniPlayer for Linux: the same app as UniPlayer/ (Windows, WPF), with an Avalonia window and VLC for sound.
+       Builds and runs on Windows too, for testing. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <AssemblyName>UniPlayer</AssemblyName>
+    <RootNamespace>UniPlayer</RootNamespace>
+    <ApplicationIcon>..\UniDown\Assets\UniDown.ico</ApplicationIcon>
+    <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Shared with the Windows app. -->
+    <Compile Include="..\UniPlayer\Library.cs" Link="Shared\Library.cs" />
+    <Compile Include="..\UniPlayer\Online.cs" Link="Shared\Online.cs" />
+    <Compile Include="..\UniPlayer\Covers.cs" Link="Shared\Covers.cs" />
+    <Compile Include="..\UniPlayer\PlayQueue.cs" Link="Shared\PlayQueue.cs" />
+    <Compile Include="..\UniPlayer\Settings.cs" Link="Shared\Settings.cs" />
+    <Compile Include="..\UniDown\ToolsUpdater.cs" Link="Shared\ToolsUpdater.cs" />
+    <Compile Include="..\UniDown\AppSettings.cs" Link="Shared\AppSettings.cs" />
+    <AvaloniaResource Include="..\UniDown\Assets\UniDown.ico" Link="Assets\UniDown.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+    <PackageReference Include="LibVLCSharp" Version="3.10.2" />
+    <PackageReference Include="TagLibSharp" Version="2.3.0" />
+  </ItemGroup>
+
+  <!-- VLC itself, only to try the app on Windows; Linux uses the system's VLC (sudo apt install vlc). -->
+  <ItemGroup Condition="'$(OS)' == 'Windows_NT' And '$(RuntimeIdentifier)' == ''">
+    <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.24" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,121 @@
+<!-- The same dark look as the Windows app (UniPlayer/App.xaml), on Avalonia's Fluent theme. -->
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="UniPlayer.App"
+             RequestedThemeVariant="Dark">
+    <Application.Resources>
+        <Color x:Key="SystemAccentColor">#7C5CFF</Color>
+        <SolidColorBrush x:Key="Bg" Color="#0D0D0F"/>
+        <SolidColorBrush x:Key="Surface" Color="#141418"/>
+        <SolidColorBrush x:Key="Hover" Color="#212129"/>
+        <SolidColorBrush x:Key="Line" Color="#1F1F26"/>
+        <SolidColorBrush x:Key="Text" Color="#F2F2F7"/>
+        <SolidColorBrush x:Key="Muted" Color="#9A9AAE"/>
+        <SolidColorBrush x:Key="Accent" Color="#7C5CFF"/>
+        <SolidColorBrush x:Key="AccentHover" Color="#9378FF"/>
+
+        <!-- Icons drawn here, so they look the same on every Linux desktop whatever fonts it has. -->
+        <StreamGeometry x:Key="PlayGlyph">M7,4 L20,12 L7,20 Z</StreamGeometry>
+        <StreamGeometry x:Key="PauseGlyph">M6,4 H10 V20 H6 Z M14,4 H18 V20 H14 Z</StreamGeometry>
+        <StreamGeometry x:Key="NextGlyph">M5,4 L15,12 L5,20 Z M16,4 H19 V20 H16 Z</StreamGeometry>
+        <StreamGeometry x:Key="PreviousGlyph">M19,4 L9,12 L19,20 Z M5,4 H8 V20 H5 Z</StreamGeometry>
+        <StreamGeometry x:Key="HomeGlyph">M12,3 L2,11.5 H5 V21 H10 V15 H14 V21 H19 V11.5 H22 Z</StreamGeometry>
+        <StreamGeometry x:Key="SearchGlyph">M10,3 A7,7 0 1 0 10,17 A7,7 0 1 0 10,3 Z M10,5.5 A4.5,4.5 0 1 1 10,14.5 A4.5,4.5 0 1 1 10,5.5 Z M15,16.4 L16.4,15 L22,20.6 L20.6,22 Z</StreamGeometry>
+        <StreamGeometry x:Key="ShuffleGlyph">F1 M2,6 H7 L15,16 H18 V13 L22,17 L18,21 V18 H14 L6,8 H2 Z M2,16 H6 L8.5,13 L10,15 L7,18 H2 Z M14,6 H18 V3 L22,7 L18,11 V8 H15 L12.5,11 L11,9 Z</StreamGeometry>
+        <StreamGeometry x:Key="RepeatGlyph">F1 M5,7 H17 V4 L21,8 L17,12 V9 H7 V13 H5 Z M19,11 H17 V15 H7 V12 L3,16 L7,20 V17 H19 Z</StreamGeometry>
+        <StreamGeometry x:Key="VolumeGlyph">F1 M3,9 H7 L12,4 V20 L7,15 H3 Z M14,8 A5,5 0 0 1 14,16 V14 A3,3 0 0 0 14,10 Z</StreamGeometry>
+        <StreamGeometry x:Key="PlusGlyph">M11,4 H13 V11 H20 V13 H13 V20 H11 V13 H4 V11 H11 Z</StreamGeometry>
+        <StreamGeometry x:Key="FolderGlyph">M3,6 A1,1 0 0 1 4,5 H9 L11,7 H20 A1,1 0 0 1 21,8 V18 A1,1 0 0 1 20,19 H4 A1,1 0 0 1 3,18 Z</StreamGeometry>
+
+        <!-- A playlist's picture: yours shows its picture or its letter on a colour; a folder shows a folder. -->
+        <DataTemplate x:Key="Art">
+            <Panel>
+                <Border CornerRadius="8" Background="{Binding Tint}" IsVisible="{Binding Mine}">
+                    <Viewbox>
+                        <TextBlock Text="{Binding Initial}" FontWeight="Bold" Foreground="White" Margin="7,3,7,5"/>
+                    </Viewbox>
+                </Border>
+                <Border CornerRadius="8" ClipToBounds="True" IsVisible="{Binding Mine}">
+                    <Image Source="{Binding Cover}" Stretch="UniformToFill"/>
+                </Border>
+                <Border CornerRadius="8" Background="{StaticResource Hover}" IsVisible="{Binding !Mine}">
+                    <Viewbox>
+                        <PathIcon Data="{StaticResource FolderGlyph}" Foreground="{StaticResource AccentHover}"
+                                  Width="24" Height="24" Margin="7"/>
+                    </Viewbox>
+                </Border>
+            </Panel>
+        </DataTemplate>
+    </Application.Resources>
+
+    <Application.Styles>
+        <FluentTheme/>
+
+        <Style Selector="Window">
+            <Setter Property="Background" Value="{StaticResource Bg}"/>
+            <Setter Property="Foreground" Value="{StaticResource Text}"/>
+        </Style>
+        <Style Selector="TextBlock.muted">
+            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+            <Setter Property="FontSize" Value="12"/>
+        </Style>
+        <Style Selector="TextBlock.small">
+            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+            <Setter Property="FontSize" Value="11"/>
+        </Style>
+        <Style Selector="TextBlock.section">
+            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
+        <Style Selector="TextBlock.status">
+            <Setter Property="Foreground" Value="{StaticResource AccentHover}"/>
+            <Setter Property="FontSize" Value="11"/>
+        </Style>
+
+        <Style Selector="ListBox">
+            <Setter Property="Background" Value="Transparent"/>
+        </Style>
+        <Style Selector="ListBoxItem">
+            <Setter Property="Padding" Value="10,8"/>
+            <Setter Property="CornerRadius" Value="8"/>
+        </Style>
+
+        <!-- Side bar links, plain buttons, round player buttons. -->
+        <Style Selector="Button.nav">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Setter Property="Padding" Value="12,9"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
+        <Style Selector="Button.ghost">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+        </Style>
+        <Style Selector="Button.icon">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Padding" Value="9"/>
+            <Setter Property="CornerRadius" Value="20"/>
+            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+        </Style>
+        <Style Selector="Button.icon.on">
+            <Setter Property="Foreground" Value="{StaticResource AccentHover}"/>
+        </Style>
+        <Style Selector="Button.accent, Button.play">
+            <Setter Property="Background" Value="{StaticResource Accent}"/>
+            <Setter Property="Foreground" Value="White"/>
+        </Style>
+        <Style Selector="Button.accent:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.play:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{StaticResource AccentHover}"/>
+            <Setter Property="Foreground" Value="White"/>
+        </Style>
+        <Style Selector="Button.play">
+            <Setter Property="Padding" Value="13"/>
+            <Setter Property="CornerRadius" Value="24"/>
+            <Setter Property="Margin" Value="6,0"/>
+        </Style>
+    </Application.Styles>
+</Application>

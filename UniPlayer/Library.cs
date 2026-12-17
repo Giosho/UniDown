@@ -3,7 +3,15 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+#if WINDOWS
 using Windows.Storage;
+using Brush = System.Windows.Media.Brush;
+using Picture = System.Windows.Media.ImageSource;
+#else
+using Brush = Avalonia.Media.IBrush;
+using Picture = Avalonia.Media.Imaging.Bitmap;
+#endif
+// Shared with UniPlayer-Linux: WINDOWS is the WPF app; the rest is Avalonia.
 
 namespace UniPlayer
 {
@@ -19,8 +27,8 @@ namespace UniPlayer
         public string Section => Mine ? "YOUR PLAYLISTS" : "LIBRARY";
         public string Icon => Mine ? "\uE8FD" : "\uE8B7"; // bulleted list / folder
         public string Initial => Name.Length > 0 ? Name[..1].ToUpperInvariant() : "?";
-        public System.Windows.Media.Brush Tint => MyPlaylists.TintOf(Name);
-        public System.Windows.Media.ImageSource? Cover => Mine ? MyPlaylists.LoadCover(Name) : null;
+        public Brush Tint => MyPlaylists.TintOf(Name);
+        public Picture? Cover => Mine ? MyPlaylists.LoadCover(Name) : null;
 
         /// <summary>"12 songs · 48 min" for the header above the songs.</summary>
         public string Summary
@@ -100,12 +108,13 @@ namespace UniPlayer
         }
 
         /// <summary>Loads without locking the file, so it can be replaced later.</summary>
-        public static System.Windows.Media.ImageSource? LoadCover(string name, string? file = null)
+        public static Picture? LoadCover(string name, string? file = null)
         {
             file ??= CoverOf(name);
             if (!File.Exists(file)) return null;
             try
             {
+#if WINDOWS
                 var img = new System.Windows.Media.Imaging.BitmapImage();
                 img.BeginInit();
                 img.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
@@ -115,6 +124,10 @@ namespace UniPlayer
                 img.EndInit();
                 img.Freeze();
                 return img;
+#else
+                using var stream = File.OpenRead(file);
+                return Avalonia.Media.Imaging.Bitmap.DecodeToWidth(stream, 300);
+#endif
             }
             catch { return null; } // not a picture after all: show the letter tile
         }
@@ -126,14 +139,23 @@ namespace UniPlayer
             ("#3DD68C", "#2FB8C8"), ("#FFB02E", "#FF5C5C"), ("#5C5CFF", "#2F2F8F"),
         };
 
-        public static System.Windows.Media.Brush TintOf(string name)
+        public static Brush TintOf(string name)
         {
             var (a, b) = Tints[(int)((uint)StableHash(name) % Tints.Length)];
+#if !WINDOWS
+            return new Avalonia.Media.LinearGradientBrush
+            {
+                StartPoint = new Avalonia.RelativePoint(0, 0, Avalonia.RelativeUnit.Relative),
+                EndPoint = new Avalonia.RelativePoint(1, 1, Avalonia.RelativeUnit.Relative),
+                GradientStops = { new(Avalonia.Media.Color.Parse(a), 0), new(Avalonia.Media.Color.Parse(b), 1) },
+            };
+#else
             var brush = new System.Windows.Media.LinearGradientBrush(
                 (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(a),
                 (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(b), 45);
             brush.Freeze();
             return brush;
+#endif
         }
 
         // string.GetHashCode changes every run; the colour shouldn't.
@@ -169,7 +191,7 @@ namespace UniPlayer
 
             var playlists = new List<Playlist> { new("All songs", songs.ToList()) };
             playlists.AddRange(songs
-                .Where(s => !string.Equals(Path.GetDirectoryName(s.Path), folder.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+                .Where(s => !string.Equals(Path.GetDirectoryName(s.Path), folder.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase))
                 .GroupBy(s => Path.GetRelativePath(folder, s.Path).Split(Path.DirectorySeparatorChar)[0],
                          StringComparer.OrdinalIgnoreCase)
                 .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
@@ -188,12 +210,20 @@ namespace UniPlayer
             var fallback = Path.GetFileNameWithoutExtension(path);
             try
             {
+#if WINDOWS
                 var file = await StorageFile.GetFileFromPathAsync(path);
                 var props = await file.Properties.GetMusicPropertiesAsync();
                 return new Song(path,
                     string.IsNullOrWhiteSpace(props.Title) ? fallback : props.Title,
                     props.Artist ?? "",
                     props.Duration);
+#else
+                using var tags = await Task.Run(() => TagLib.File.Create(path));
+                return new Song(path,
+                    string.IsNullOrWhiteSpace(tags.Tag.Title) ? fallback : tags.Tag.Title,
+                    tags.Tag.FirstPerformer ?? "",
+                    tags.Properties.Duration);
+#endif
             }
             catch
             {

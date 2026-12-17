@@ -288,14 +288,14 @@ namespace UniPlayer
         // JS player and no anti-bot token. The phone app does the same (UniPlayer-Android/src/online.ts).
         // shortcut: YouTube retires clients every few months; when "(API: ...)" shows up next to songs again, copy
         // the current visionos entry from INNERTUBE_CLIENTS in yt-dlp's yt_dlp/extractor/youtube/_base.py.
-        private const string PlayerUa =
+        internal const string PlayerUa =
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
         // YouTube's anonymous visitor id, kept from search: without it the player API answers "sign in, you may be a bot".
         private static string _visitorData = "";
         private static readonly System.Net.Http.HttpClient Downloads = new() { Timeout = TimeSpan.FromMinutes(5) };
 
         /// <summary>The direct audio link, or null and why YouTube wouldn't give one.</summary>
-        private static async Task<(string? Link, string Why)> PlayerLinkAsync(string id)
+        internal static async Task<(string? Link, string Why)> PlayerLinkAsync(string id)
         {
             try
             {
