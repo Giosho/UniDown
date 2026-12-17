@@ -1,0 +1,44 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="UniDown.PlaylistWindow"
+        Title="Playlist" Height="560" Width="560" MinHeight="360" MinWidth="420"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+    <Grid Margin="20,16,20,16" RowDefinitions="Auto,Auto,Auto,*,Auto">
+        <TextBlock x:Name="HeaderText" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"/>
+
+        <CheckBox x:Name="FolderBox" Grid.Row="1" IsChecked="True" Margin="0,12,0,0"/>
+
+        <DockPanel Grid.Row="2" Margin="0,14,0,6" LastChildFill="False">
+            <TextBlock x:Name="CountText" VerticalAlignment="Center" FontSize="12" Classes="muted"/>
+            <Button DockPanel.Dock="Right" Content="None" Classes="ghost" Click="SelectNone_Click"/>
+            <Button DockPanel.Dock="Right" Content="All" Classes="ghost" Click="SelectAll_Click"/>
+        </DockPanel>
+
+        <Border Grid.Row="3" Classes="card" Padding="12,8">
+            <!-- A ListBox virtualizes, so playlists with thousands of entries stay responsive. -->
+            <ListBox x:Name="EntryList" Background="Transparent">
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <CheckBox IsChecked="{Binding Selected}">
+                            <TextBlock TextTrimming="CharacterEllipsis">
+                                <TextBlock.Text>
+                                    <MultiBinding StringFormat="{}{0}.  {1}">
+                                        <Binding Path="Position"/>
+                                        <Binding Path="Title"/>
+                                    </MultiBinding>
+                                </TextBlock.Text>
+                            </TextBlock>
+                        </CheckBox>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </Border>
+
+        <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0" Spacing="8">
+            <Button Content="Cancel" Classes="ghost" IsCancel="True" Click="Cancel_Click"/>
+            <Button x:Name="SingleButton" Content="Only this video" Classes="btn" Click="Single_Click"/>
+            <Button x:Name="DownloadButton" Content="Download" Classes="accent" MinWidth="140"
+                    HorizontalContentAlignment="Center" IsDefault="True" Click="Download_Click"/>
+        </StackPanel>
+    </Grid>
+</Window>

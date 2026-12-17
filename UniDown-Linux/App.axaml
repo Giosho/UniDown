@@ -1,0 +1,124 @@
+<!-- The look of UniDown/Theme.xaml on Avalonia's Fluent theme. The Theme button flips RequestedThemeVariant,
+     which swaps the ThemeDictionaries below (the WPF app swaps the same colours by hand in ApplyTheme). -->
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="UniDown.App"
+             RequestedThemeVariant="Dark">
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Dark">
+                    <SolidColorBrush x:Key="BgBrush" Color="#16161C"/>
+                    <SolidColorBrush x:Key="SurfaceBrush" Color="#20202A"/>
+                    <SolidColorBrush x:Key="SurfaceHoverBrush" Color="#2B2B38"/>
+                    <SolidColorBrush x:Key="BorderBrushX" Color="#32323F"/>
+                    <SolidColorBrush x:Key="TextBrush" Color="#F2F2F7"/>
+                    <SolidColorBrush x:Key="MutedBrush" Color="#9A9AAE"/>
+                    <SolidColorBrush x:Key="TrackBrush" Color="#33333F"/>
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="BgBrush" Color="#F4F4F8"/>
+                    <SolidColorBrush x:Key="SurfaceBrush" Color="#FFFFFF"/>
+                    <SolidColorBrush x:Key="SurfaceHoverBrush" Color="#ECECF3"/>
+                    <SolidColorBrush x:Key="BorderBrushX" Color="#DCDCE6"/>
+                    <SolidColorBrush x:Key="TextBrush" Color="#1B1B22"/>
+                    <SolidColorBrush x:Key="MutedBrush" Color="#6B6B80"/>
+                    <SolidColorBrush x:Key="TrackBrush" Color="#E1E1EA"/>
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+            <Color x:Key="SystemAccentColor">#7C5CFF</Color>
+            <SolidColorBrush x:Key="AccentBrush" Color="#7C5CFF"/>
+            <SolidColorBrush x:Key="AccentHoverBrush" Color="#9378FF"/>
+            <SolidColorBrush x:Key="OkBrush" Color="#3DD68C"/>
+        </ResourceDictionary>
+    </Application.Resources>
+
+    <Application.Styles>
+        <FluentTheme/>
+
+        <Style Selector="Window">
+            <Setter Property="Background" Value="{DynamicResource BgBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+        </Style>
+        <Style Selector="TextBlock.muted">
+            <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+        </Style>
+        <Style Selector="TextBlock.section">
+            <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
+
+        <Style Selector="Border.card">
+            <Setter Property="CornerRadius" Value="12"/>
+            <Setter Property="Background" Value="{DynamicResource SurfaceBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrushX}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+        </Style>
+
+        <Style Selector="Button">
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Padding" Value="14,6"/>
+        </Style>
+        <Style Selector="Button.btn">
+            <Setter Property="Background" Value="{DynamicResource SurfaceBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrushX}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+        </Style>
+        <Style Selector="Button.ghost">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+            <Setter Property="Padding" Value="10,6"/>
+        </Style>
+        <Style Selector="Button.accent">
+            <Setter Property="Background" Value="{StaticResource AccentBrush}"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
+        <Style Selector="Button.accent:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{StaticResource AccentHoverBrush}"/>
+            <Setter Property="Foreground" Value="White"/>
+        </Style>
+
+        <Style Selector="TextBox.input">
+            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="Padding" Value="14,0"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+
+        <!-- Format chooser: radio buttons drawn as pills. -->
+        <Style Selector="RadioButton.pill">
+            <Setter Property="Margin" Value="0,0,8,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border Name="Bd" CornerRadius="16" Padding="16,5" BorderThickness="1"
+                            Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrushX}">
+                        <ContentPresenter Name="Cp" Content="{TemplateBinding Content}"
+                                          Foreground="{DynamicResource TextBrush}" FontSize="13"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="RadioButton.pill:pointerover /template/ Border#Bd">
+            <Setter Property="Background" Value="{DynamicResource SurfaceHoverBrush}"/>
+        </Style>
+        <Style Selector="RadioButton.pill:checked /template/ Border#Bd">
+            <Setter Property="Background" Value="{StaticResource AccentBrush}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
+        </Style>
+        <Style Selector="RadioButton.pill:checked /template/ ContentPresenter#Cp">
+            <Setter Property="Foreground" Value="White"/>
+        </Style>
+
+        <Style Selector="ProgressBar.slim">
+            <Setter Property="Height" Value="6"/>
+            <Setter Property="MinHeight" Value="6"/>
+            <Setter Property="CornerRadius" Value="3"/>
+            <Setter Property="Background" Value="{DynamicResource TrackBrush}"/>
+            <Setter Property="Foreground" Value="{StaticResource AccentBrush}"/>
+        </Style>
+    </Application.Styles>
+</Application>

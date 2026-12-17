@@ -6,7 +6,9 @@ using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+#if !AVALONIA
 using System.Windows;
+#endif
 
 namespace UniDown.Installer
 {
@@ -23,16 +25,17 @@ namespace UniDown.Installer
 
         // Extra yt-dlp arguments the auto-fixer cycles through when a download fails.
         // Index 0 is the plain default; the index that last worked is remembered.
-        private static readonly string[] FixProfiles =
+        // Browser cookies come last: they read the user's logged-in session, so only as a final resort.
+        private static readonly string[] FixProfiles = new[]
         {
             "",
             "--extractor-args \"youtube:player_client=tv,web_safari,mweb\"",
             "--extractor-args \"youtube:player_client=ios,web_embedded\"",
             "--force-ipv4 --extractor-args \"youtube:player_client=default,-android_vr\"",
-            "--cookies-from-browser edge",
-            "--cookies-from-browser chrome",
-            "--cookies-from-browser firefox",
-        };
+        }.Concat(OperatingSystem.IsWindows()
+            ? new[] { "--cookies-from-browser edge", "--cookies-from-browser chrome", "--cookies-from-browser firefox" }
+            : new[] { "--cookies-from-browser firefox", "--cookies-from-browser brave", "--cookies-from-browser chromium", "--cookies-from-browser chrome" }
+        ).ToArray();
 
         // Errors no amount of updating or retrying can fix - stop immediately.
         private static readonly string[] HopelessMarkers =
@@ -148,7 +151,7 @@ namespace UniDown.Installer
                 if (!File.Exists(ytDlpPath))
                 {
                     item.Status = "Error";
-                    onError?.Invoke("yt-dlp.exe could not be downloaded. Check your internet connection and try again.");
+                    onError?.Invoke("yt-dlp could not be downloaded. Check your internet connection and try again.");
                     return;
                 }
             }
@@ -165,12 +168,13 @@ namespace UniDown.Installer
                 if (!File.Exists(ToolsUpdater.FfmpegPath))
                 {
                     item.Status = "Error";
-                    onError?.Invoke("ffmpeg.exe is missing and could not be downloaded, so audio conversion can't run.");
+                    onError?.Invoke("ffmpeg is missing and could not be downloaded, so audio conversion can't run." +
+                        (OperatingSystem.IsLinux() ? " Install it with: sudo apt install ffmpeg" : ""));
                     return;
                 }
             }
 
-            var outputTemplate = $"{tempDir}\\%(title)s.%(ext)s";
+            var outputTemplate = Path.Combine(tempDir, "%(title)s.%(ext)s");
 
             // --ignore-errors: one private or removed song shouldn't stop the rest of a playlist.
             var playlistArgs = playlistItems == null
@@ -359,7 +363,11 @@ namespace UniDown.Installer
         {
             if (string.IsNullOrWhiteSpace(line)) return;
 
+#if AVALONIA
+            Avalonia.Threading.Dispatcher.UIThread.Invoke(() =>
+#else
             Application.Current?.Dispatcher.Invoke(() =>
+#endif
             {
                 log?.Invoke(line);
 

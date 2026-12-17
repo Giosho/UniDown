@@ -4,6 +4,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Net.Http;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -34,16 +35,35 @@ namespace UniDown
 
         // The unpacked yt-dlp build starts ~1-2 s faster per run than the single yt-dlp.exe,
         // which unpacks itself every time. Older installs keep using yt-dlp.exe until the next update.
+        private static bool Win => OperatingSystem.IsWindows();
+        private static bool Arm64 => RuntimeInformation.OSArchitecture == Architecture.Arm64;
+
+        // yt-dlp's onedir zips hold one launcher named after the zip, e.g. yt-dlp_linux.zip -> yt-dlp_linux.
+        private static string YtDlpZip => Win ? "yt-dlp_win.zip" : Arm64 ? "yt-dlp_linux_aarch64.zip" : "yt-dlp_linux.zip";
+        private static string YtDlpExeName => Win ? "yt-dlp.exe" : Path.GetFileNameWithoutExtension(YtDlpZip);
+
         private static string FastYtDlpDir => Path.Combine(ToolsDir, "yt-dlp");
-        private static string FastYtDlpPath => Path.Combine(FastYtDlpDir, "yt-dlp.exe");
+        private static string FastYtDlpPath => Path.Combine(FastYtDlpDir, YtDlpExeName);
         private static string OldYtDlpPath => Path.Combine(ToolsDir, "yt-dlp.exe");
         public static string YtDlpPath =>
             File.Exists(FastYtDlpPath) || !File.Exists(OldYtDlpPath) ? FastYtDlpPath : OldYtDlpPath;
-        public static string FfmpegPath => Path.Combine(ToolsDir, "ffmpeg.exe");
-        public static string Aria2cPath => Path.Combine(ToolsDir, "aria2c.exe");
 
-        private const string YtDlpDownloadUrl =
-            "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_win.zip";
+        // On Linux a distro ffmpeg is the norm and gets security updates, so it wins over our own copy.
+        public static string FfmpegPath => Win
+            ? Path.Combine(ToolsDir, "ffmpeg.exe")
+            : FindOnPath("ffmpeg") ?? Path.Combine(ToolsDir, "ffmpeg");
+        public static string Aria2cPath => Win
+            ? Path.Combine(ToolsDir, "aria2c.exe")
+            : FindOnPath("aria2c") ?? Path.Combine(ToolsDir, "aria2c");
+
+        private static string? FindOnPath(string name) =>
+            (Environment.GetEnvironmentVariable("PATH") ?? "")
+                .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+                .Select(d => Path.Combine(d, name))
+                .FirstOrDefault(File.Exists);
+
+        private static string YtDlpDownloadUrl =>
+            $"https://github.com/yt-dlp/yt-dlp/releases/latest/download/{YtDlpZip}";
 
         private const string FfmpegZipUrl =
             "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip";
@@ -71,8 +91,8 @@ namespace UniDown
             "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest";
         private const string YtDlpNightlyApi =
             "https://api.github.com/repos/yt-dlp/yt-dlp-nightly-builds/releases/latest";
-        private const string YtDlpNightlyDownloadUrl =
-            "https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/latest/download/yt-dlp_win.zip";
+        private static string YtDlpNightlyDownloadUrl =>
+            $"https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/latest/download/{YtDlpZip}";
 
         /// <summary>Returns the installed yt-dlp version (e.g. "2026.10.22"), or null if it can't run.</summary>
         public static async Task<string?> GetInstalledYtDlpVersionAsync()
@@ -133,8 +153,12 @@ namespace UniDown
                 DeleteDir(FastYtDlpDir + ".old");
                 using (var zip = new ZipArchive(new MemoryStream(bytes)))
                     zip.ExtractToDirectory(FastYtDlpDir + ".new");
-                if (!File.Exists(Path.Combine(FastYtDlpDir + ".new", "yt-dlp.exe")))
-                    throw new Exception("yt-dlp.exe not found inside downloaded archive.");
+                var newExe = Path.Combine(FastYtDlpDir + ".new", YtDlpExeName);
+                if (!File.Exists(newExe))
+                    throw new Exception($"{YtDlpExeName} not found inside downloaded archive.");
+                if (!OperatingSystem.IsWindows())
+                    File.SetUnixFileMode(newExe, File.GetUnixFileMode(newExe) |
+                        UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute);
                 if (Directory.Exists(FastYtDlpDir)) Directory.Move(FastYtDlpDir, FastYtDlpDir + ".old");
                 Directory.Move(FastYtDlpDir + ".new", FastYtDlpDir);
                 DeleteDir(FastYtDlpDir + ".old");
@@ -189,6 +213,7 @@ namespace UniDown
 
         public static async Task<string> UpdateFfmpegAsync(Action<string>? log = null)
         {
+            if (!Win) return await UpdateFfmpegLinuxAsync(log);
             try
             {
                 if (File.Exists(FfmpegPath))
@@ -227,8 +252,68 @@ namespace UniDown
             }
         }
 
+        // yt-dlp's own static builds; the release ships them as .tar.xz, which only the system tar unpacks.
+        private static string FfmpegLinuxUrl =>
+            "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-" +
+            (Arm64 ? "linuxarm64" : "linux64") + "-gpl.tar.xz";
+
+        private static async Task<string> UpdateFfmpegLinuxAsync(Action<string>? log)
+        {
+            if (File.Exists(FfmpegPath))
+            {
+                log?.Invoke($"[update] ffmpeg found at {FfmpegPath}, skipping.");
+                return $"ffmpeg: OK ({FfmpegPath})";
+            }
+
+            var work = Path.Combine(Path.GetTempPath(), $"ffmpeg_{Guid.NewGuid():N}");
+            try
+            {
+                Directory.CreateDirectory(ToolsDir);
+                Directory.CreateDirectory(work);
+                log?.Invoke("[update] Downloading ffmpeg (first run only, this is large)...");
+
+                var archive = Path.Combine(work, "ffmpeg.tar.xz");
+                await File.WriteAllBytesAsync(archive, await Http.GetByteArrayAsync(FfmpegLinuxUrl));
+
+                using (var tar = Process.Start(new ProcessStartInfo("tar")
+                       { ArgumentList = { "-xJf", archive, "-C", work }, UseShellExecute = false }))
+                {
+                    if (tar == null) throw new Exception("tar could not be started.");
+                    await tar.WaitForExitAsync();
+                    if (tar.ExitCode != 0) throw new Exception($"tar exited with code {tar.ExitCode}.");
+                }
+
+                foreach (var name in new[] { "ffmpeg", "ffprobe" })
+                {
+                    var found = Directory.GetFiles(work, name, SearchOption.AllDirectories)
+                        .FirstOrDefault(f => Path.GetFileName(Path.GetDirectoryName(f)) == "bin")
+                        ?? throw new Exception($"{name} not found inside downloaded archive.");
+                    File.Move(found, Path.Combine(ToolsDir, name), overwrite: true);
+                }
+
+                log?.Invoke("[update] ffmpeg installed.");
+                return "ffmpeg: OK (installed)";
+            }
+            catch (Exception ex)
+            {
+                log?.Invoke($"[update] ffmpeg install failed: {ex.Message}");
+                return $"ffmpeg: not installed ({ex.Message}). Install it with: sudo apt install ffmpeg";
+            }
+            finally
+            {
+                DeleteDir(work);
+            }
+        }
+
         public static async Task<string> UpdateAria2Async(Action<string>? log = null)
         {
+            if (!Win)
+            {
+                // aria2 publishes no Linux builds, and downloads don't use it (see DownloadService).
+                var msg = File.Exists(Aria2cPath) ? $"aria2c: OK ({Aria2cPath})" : "aria2c: not installed (optional, not used)";
+                log?.Invoke($"[update] {msg}");
+                return msg;
+            }
             try
             {
                 if (File.Exists(Aria2cPath))

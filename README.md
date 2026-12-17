@@ -6,11 +6,15 @@ Website: https://unidown.pages.dev
 
 ## Download
 
-Get **UniDown-Setup.exe** from the [latest release](https://github.com/Giosho/UniDown/releases/latest) or the website. Windows 10/11 (64-bit) only for now.
+Get **UniDown-Setup.exe** from the [latest release](https://github.com/Giosho/UniDown/releases/latest) or the website. Windows 10/11 (64-bit). For Linux, see below.
 
 The installer is small. On first launch UniDown downloads what it needs (the .NET 8 Desktop Runtime, yt-dlp, ffmpeg and aria2, about 130 MB) and keeps them updated.
 
 The installer is not code-signed yet, so Windows may show a blue SmartScreen warning: click **More info**, then **Run anyway**. You can check the file against the SHA-256 listed on the website.
+
+### Linux
+
+Each release also has `UniDown-<version>-linux-x64.tar.gz` (PCs) and `-linux-arm64.tar.gz` (Raspberry Pi and other ARM machines). Unpack it and run `sh UniDown/install.sh` to add UniDown to your app menu; the release notes have the full guide ([UniDown-Linux/INSTALL.md](UniDown-Linux/INSTALL.md)). It uses your system's ffmpeg if installed (`sudo apt install ffmpeg`) and downloads yt-dlp itself.
 
 ## Build
 
@@ -24,9 +28,17 @@ iscc UniDown-Web.iss
 
 The installer is written to `UniDown/Installer-web/UniDown-Setup.exe`.
 
+Linux (needs the .NET 10 SDK):
+
+```
+dotnet publish UniDown-Linux/UniDown-Linux.csproj -c Release -r linux-x64 --self-contained true -o out/UniDown
+sh out/UniDown/install.sh
+```
+
 ## Repository
 
 - `UniDown/` – the WPF app and the Inno Setup scripts (`UniDown-Web.iss` is the small web installer, `UniDown.iss` the full offline one, which expects yt-dlp, ffmpeg and aria2c in `UniDown/Tools/`)
+- `UniDown-Linux/` – the same app for Linux, with an Avalonia window; it shares the download code with `UniDown/`
 - `site-cf/` – the website on Cloudflare Pages, with a D1 database for likes and feedback
 - `website/` – an older self-hosted version of the site
 

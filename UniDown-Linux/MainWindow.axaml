@@ -1,0 +1,167 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:UniDown"
+        x:Class="UniDown.MainWindow"
+        Title="UniDown" Height="680" Width="940" MinWidth="720" MinHeight="520"
+        Icon="avares://UniDown/Assets/UniDown.ico">
+
+    <Window.Resources>
+        <local:PlayButtonVisible x:Key="PlayButtonVisible"/>
+    </Window.Resources>
+
+    <Grid Margin="24,18,24,14" RowDefinitions="Auto,Auto,*,*,Auto">
+
+        <!-- ===================== HEADER ===================== -->
+        <DockPanel Grid.Row="0" Margin="0,0,0,18" LastChildFill="False">
+            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="UniDown" FontSize="26" FontWeight="Bold"/>
+                <Border Classes="card" CornerRadius="10" Padding="10,3" Margin="14,4,0,0" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                        <Ellipse x:Name="ToolsDot" Width="8" Height="8" Margin="0,0,7,0"
+                                 Fill="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="ToolsText" Text="Checking tools..." FontSize="12" Classes="muted"/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="ConsoleMenuItem" Content="Console" Classes="ghost"
+                        IsVisible="False" Click="OpenConsoleWindow_Click"/>
+                <Button Content="Update tools" Classes="ghost" Click="UpdateTools_Click"
+                        ToolTip.Tip="Force-check yt-dlp, ffmpeg and aria2c (this also happens automatically)"/>
+                <Button Content="Save folder" Classes="ghost" Click="Settings_Click"/>
+                <Button Content="Theme" Classes="ghost" Click="ToggleTheme_Click"/>
+                <Button Content="?" Classes="ghost" Click="About_Click"/>
+            </StackPanel>
+        </DockPanel>
+
+        <!-- ===================== INPUT ===================== -->
+        <StackPanel Grid.Row="1" Margin="0,0,0,18">
+            <Grid ColumnDefinitions="*,Auto">
+                <TextBox x:Name="UrlBox" Height="46" Classes="input"
+                         PlaceholderText="Paste a YouTube (or any) link and press Enter"
+                         KeyDown="UrlBox_KeyDown"/>
+                <Button Grid.Column="1" Content="Download" Height="46" MinWidth="130" Margin="10,0,0,0"
+                        Classes="accent" FontSize="14" HorizontalContentAlignment="Center"
+                        VerticalContentAlignment="Center" Click="Download_Click"/>
+            </Grid>
+
+            <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                <TextBlock Text="Format" VerticalAlignment="Center" Margin="2,0,12,0" Classes="muted"/>
+                <RadioButton x:Name="FmtMp3" Content="MP3" GroupName="fmt" IsChecked="True" Classes="pill"/>
+                <RadioButton x:Name="FmtMp4" Content="MP4" GroupName="fmt" Classes="pill"/>
+                <RadioButton x:Name="FmtWav" Content="WAV" GroupName="fmt" Classes="pill"/>
+                <RadioButton x:Name="FmtM4a" Content="M4A" GroupName="fmt" Classes="pill"/>
+            </StackPanel>
+        </StackPanel>
+
+        <!-- ===================== ACTIVE DOWNLOADS ===================== -->
+        <Grid Grid.Row="2" Margin="0,0,0,12" RowDefinitions="Auto,*">
+            <TextBlock Text="DOWNLOADING" Classes="section" Margin="2,0,0,8"/>
+
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                <Panel>
+                    <ItemsControl ItemsSource="{Binding ActiveDownloads}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Classes="card" Padding="16,12" Margin="0,0,0,8">
+                                    <Grid ColumnDefinitions="*,Auto">
+                                        <StackPanel>
+                                            <DockPanel>
+                                                <TextBlock DockPanel.Dock="Right" Text="{Binding Format}" FontSize="11"
+                                                           Margin="12,0,0,0" Classes="muted"/>
+                                                <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold"
+                                                           TextTrimming="CharacterEllipsis"/>
+                                            </DockPanel>
+                                            <ProgressBar Classes="slim" Margin="0,10,0,8" Maximum="100"
+                                                         Value="{Binding Progress}"/>
+                                            <DockPanel>
+                                                <TextBlock DockPanel.Dock="Right" FontSize="12" Classes="muted">
+                                                    <TextBlock.Text>
+                                                        <MultiBinding StringFormat="{}{0}  ·  {1}  ·  {2}">
+                                                            <Binding Path="Speed"/>
+                                                            <Binding Path="ETA"/>
+                                                            <Binding Path="Size"/>
+                                                        </MultiBinding>
+                                                    </TextBlock.Text>
+                                                </TextBlock>
+                                                <TextBlock Text="{Binding Status}" FontSize="12"
+                                                           Foreground="{StaticResource AccentHoverBrush}"/>
+                                            </DockPanel>
+                                        </StackPanel>
+                                        <Button Grid.Column="1" Content="Cancel" Tag="{Binding}" Margin="16,0,0,0"
+                                                VerticalAlignment="Center" Classes="btn"
+                                                Click="RemoveActiveButton_Click"/>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <TextBlock Text="Nothing downloading. Paste a link above." HorizontalAlignment="Center"
+                               VerticalAlignment="Center" Classes="muted" Margin="0,24"
+                               IsVisible="{Binding !ActiveDownloads.Count}"/>
+                </Panel>
+            </ScrollViewer>
+        </Grid>
+
+        <!-- ===================== COMPLETED ===================== -->
+        <Grid Grid.Row="3" Margin="0,0,0,8" RowDefinitions="Auto,*">
+            <DockPanel Margin="2,0,0,4">
+                <Button DockPanel.Dock="Right" Content="Clear history" Classes="ghost"
+                        Padding="8,2" FontSize="12" Click="ClearCompleted_Click"/>
+                <TextBlock Text="COMPLETED" Classes="section" VerticalAlignment="Center"/>
+            </DockPanel>
+
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                <Panel>
+                    <ItemsControl ItemsSource="{Binding CompletedDownloads}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Classes="card" Padding="16,10" Margin="0,0,0,6">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <TextBlock Text="✓" FontSize="16" FontWeight="Bold" Margin="0,0,12,0"
+                                                   VerticalAlignment="Center" Foreground="{StaticResource OkBrush}"/>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock FontSize="11" TextTrimming="CharacterEllipsis" Classes="muted">
+                                                <TextBlock.Text>
+                                                    <MultiBinding StringFormat="{}{0}  ·  {1}">
+                                                        <Binding Path="Format"/>
+                                                        <Binding Path="SaveFolder"/>
+                                                    </MultiBinding>
+                                                </TextBlock.Text>
+                                            </TextBlock>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <!-- Only when UniPlayer is installed, and not for MP4 (it plays music only). -->
+                                            <Button Content="Play in UniPlayer" Tag="{Binding}" Classes="ghost"
+                                                    Click="PlayInUniPlayer_Click"
+                                                    IsVisible="{Binding Format, Converter={StaticResource PlayButtonVisible}}"/>
+                                            <Button Content="Open folder" Tag="{Binding}" Classes="ghost"
+                                                    Click="OpenFolder_Click"/>
+                                            <Button Content="Copy URL" Tag="{Binding}" Classes="ghost"
+                                                    Click="CopyUrl_Click"/>
+                                            <Button Content="Remove" Tag="{Binding}" Classes="ghost"
+                                                    Click="RemoveCompletedButton_Click"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <TextBlock Text="Finished downloads show up here." HorizontalAlignment="Center"
+                               VerticalAlignment="Center" Classes="muted" Margin="0,24"
+                               IsVisible="{Binding !CompletedDownloads.Count}"/>
+                </Panel>
+            </ScrollViewer>
+        </Grid>
+
+        <!-- ===================== STATUS BAR ===================== -->
+        <Border Grid.Row="4" Padding="2,4">
+            <TextBlock x:Name="StatusText" Text="Ready." FontSize="11" Classes="muted"/>
+        </Border>
+    </Grid>
+</Window>
