@@ -16,6 +16,19 @@ The installer is not code-signed yet, so Windows may show a blue SmartScreen war
 
 Each release also has `UniDown-<version>-linux-x64.tar.gz` (PCs) and `-linux-arm64.tar.gz` (Raspberry Pi and other ARM machines). Unpack it and run `sh UniDown/install.sh` to add UniDown to your app menu; the release notes have the full guide ([UniDown-Linux/INSTALL.md](UniDown-Linux/INSTALL.md)). It uses your system's ffmpeg if installed (`sudo apt install ffmpeg`) and downloads yt-dlp itself.
 
+## UniPlayer
+
+UniPlayer is a free music player from the same repository: your music folder and playlists, plus songs from YouTube that start playing in a few seconds.
+
+| For | Download |
+|---|---|
+| Windows 10/11 (64-bit) | [UniPlayer-Setup.exe](https://github.com/Giosho/UniDown/releases/download/uniplayer-v0.3.1/UniPlayer-Setup.exe) |
+| Linux PCs (64-bit) | [UniPlayer-0.3.1-linux-x64.tar.gz](https://github.com/Giosho/UniDown/releases/download/uniplayer-v0.3.1/UniPlayer-0.3.1-linux-x64.tar.gz) |
+| Linux phones and ARM computers (PinePhone, Librem 5, Raspberry Pi 4/5) | [UniPlayer-0.3.1-linux-arm64.tar.gz](https://github.com/Giosho/UniDown/releases/download/uniplayer-v0.3.1/UniPlayer-0.3.1-linux-arm64.tar.gz) |
+| Android | [UniPlayer-0.13.0.apk](https://github.com/Giosho/UniDown/releases/download/android-v0.13.0/UniPlayer-0.13.0.apk) |
+
+On Linux, install VLC first (`sudo apt install vlc` on Ubuntu, Debian and Mobian), unpack the file, then run `sh UniPlayer/install.sh` to add UniPlayer to your app list. On Android, allow installing apps from your browser when asked. The Windows installer is not code-signed yet either, so expect the same SmartScreen warning as UniDown's. Older versions: [all UniPlayer releases](https://github.com/Giosho/UniDown/releases?q=uniplayer&expanded=true).
+
 ## Build
 
 Needs the .NET 8 SDK and [Inno Setup 6](https://jrsoftware.org/isinfo.php).
@@ -41,6 +54,9 @@ sh out/UniDown/install.sh
 - `UniDown-Linux/` – the same app for Linux, with an Avalonia window; it shares the download code with `UniDown/`
 - `site-cf/` – the website on Cloudflare Pages, with a D1 database for likes and feedback
 - `website/` – an older self-hosted version of the site
+- `UniPlayer/` – UniPlayer for Windows (WPF)
+- `UniPlayer-Linux/` – UniPlayer for Linux PCs and phones (Avalonia), sharing its library, search and queue code with `UniPlayer/`
+- `UniPlayer-Android/` – UniPlayer for Android (Expo / React Native)
 
 ## Code signing policy
 
