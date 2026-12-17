@@ -60,12 +60,7 @@ sh out/UniDown/install.sh
 
 ## Code signing policy
 
-Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org) (application pending; current releases are not signed yet).
-
-- Committers and reviewers: [Giosho](https://github.com/Giosho)
-- Approvers: [Giosho](https://github.com/Giosho)
-
-Only installers built from this repository by the [release workflow](.github/workflows/release.yml) are signed.
+Releases are not code-signed, so Windows shows a SmartScreen warning when you run an installer. Every installer and download is built from this repository by the [release workflow](.github/workflows/release.yml) on GitHub, and each release lists the SHA-256 of its files, so you can check that your download is the file GitHub built.
 
 ### Privacy
 
