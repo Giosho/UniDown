@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- UniDown for Linux: the same downloader as UniDown/ (Windows, WPF) with an Avalonia window.
+       The download logic is shared; AVALONIA switches its one UI-thread call away from WPF. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <AssemblyName>UniDown</AssemblyName>
+    <RootNamespace>UniDown</RootNamespace>
+    <DefineConstants>$(DefineConstants);AVALONIA</DefineConstants>
+    <ApplicationIcon>..\UniDown\Assets\UniDown.ico</ApplicationIcon>
+    <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\UniDown\AppSettings.cs" Link="Shared\AppSettings.cs" />
+    <Compile Include="..\UniDown\DownloadItem.cs" Link="Shared\DownloadItem.cs" />
+    <Compile Include="..\UniDown\DownloadService.cs" Link="Shared\DownloadService.cs" />
+    <Compile Include="..\UniDown\ToolsUpdater.cs" Link="Shared\ToolsUpdater.cs" />
+    <AvaloniaResource Include="..\UniDown\Assets\UniDown.ico" Link="Assets\UniDown.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+  </ItemGroup>
+
+  <!-- In the download: the script that adds UniDown to the app list, and its icon. -->
+  <ItemGroup>
+    <None Include="install.sh" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\UniDown\Assets\UniDownLogo.png" Link="unidown.png" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

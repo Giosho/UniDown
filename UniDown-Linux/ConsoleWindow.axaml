@@ -1,0 +1,13 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="UniDown.ConsoleWindow"
+        Title="Console" Height="500" Width="900" WindowStartupLocation="CenterOwner">
+    <Grid Margin="10" RowDefinitions="Auto,*">
+        <Button Content="Clear Console" Classes="btn" Click="ClearConsole_Click"/>
+        <TextBox x:Name="ConsoleTextBox" Grid.Row="1" Margin="0,10,0,0"
+                 IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                 Background="#1E1E1E" Foreground="#00FF00" FontSize="13"
+                 FontFamily="DejaVu Sans Mono, Liberation Mono, monospace"
+                 ScrollViewer.VerticalScrollBarVisibility="Auto"/>
+    </Grid>
+</Window>
