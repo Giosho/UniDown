@@ -15,7 +15,7 @@ Comment=Save audio and video from a link as MP3, MP4, WAV or M4A
 Exec="$dest/UniDown"
 Icon=$dest/unidown.png
 Terminal=false
-Categories=AudioVideo;Network;
+Categories=Network;FileTransfer;
 DESKTOP
 command -v ffmpeg >/dev/null 2>&1 || echo "Tip: install ffmpeg (sudo apt install ffmpeg); otherwise UniDown downloads its own copy on first use."
 echo "Done: UniDown is in your app list."
