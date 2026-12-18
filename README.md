@@ -22,9 +22,10 @@ UniPlayer is a free music player from the same repository: your music folder and
 
 | For | Download |
 |---|---|
-| Windows 10/11 (64-bit) | [UniPlayer-Setup.exe](https://github.com/Giosho/UniDown/releases/download/uniplayer-v0.3.1/UniPlayer-Setup.exe) |
-| Linux PCs (64-bit) | [UniPlayer-0.3.1-linux-x64.tar.gz](https://github.com/Giosho/UniDown/releases/download/uniplayer-v0.3.1/UniPlayer-0.3.1-linux-x64.tar.gz) |
-| Linux phones and ARM computers (PinePhone, Librem 5, Raspberry Pi 4/5) | [UniPlayer-0.3.1-linux-arm64.tar.gz](https://github.com/Giosho/UniDown/releases/download/uniplayer-v0.3.1/UniPlayer-0.3.1-linux-arm64.tar.gz) |
+| Windows 10/11 (64-bit) | [UniPlayer-Setup.exe](https://github.com/Giosho/UniDown/releases/download/uniplayer-v0.3.2/UniPlayer-Setup.exe) |
+| Windows, portable: no install, unzip and run | [UniPlayer-Portable.zip](https://github.com/Giosho/UniDown/releases/download/uniplayer-v0.3.2/UniPlayer-Portable.zip) |
+| Linux PCs (64-bit) | [UniPlayer-0.3.2-linux-x64.tar.gz](https://github.com/Giosho/UniDown/releases/download/uniplayer-v0.3.2/UniPlayer-0.3.2-linux-x64.tar.gz) |
+| Linux phones and ARM computers (PinePhone, Librem 5, Raspberry Pi 4/5) | [UniPlayer-0.3.2-linux-arm64.tar.gz](https://github.com/Giosho/UniDown/releases/download/uniplayer-v0.3.2/UniPlayer-0.3.2-linux-arm64.tar.gz) |
 | Android | [UniPlayer-0.13.0.apk](https://github.com/Giosho/UniDown/releases/download/android-v0.13.0/UniPlayer-0.13.0.apk) |
 
 On Linux, install VLC first (`sudo apt install vlc` on Ubuntu, Debian and Mobian), unpack the file, then run `sh UniPlayer/install.sh` to add UniPlayer to your app list. On Android, allow installing apps from your browser when asked. The Windows installer is not code-signed yet either, so expect the same SmartScreen warning as UniDown's. Older versions: [all UniPlayer releases](https://github.com/Giosho/UniDown/releases?q=uniplayer&expanded=true).
