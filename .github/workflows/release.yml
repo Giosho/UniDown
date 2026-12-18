@@ -58,16 +58,17 @@ jobs:
           & $iscc /Q $env:ISS
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
-      # No install and no .NET needed: one self-contained UniDown.exe (about 70 MB) in a zip.
-      - name: Build the portable version (UniDown only)
-        if: env.APP == 'UniDown'
-        working-directory: UniDown
+      # No install and no .NET needed: one self-contained .exe (70-80 MB) in a zip.
+      # SlimTools only matters to UniDown; UniPlayer never bundles the tools.
+      - name: Build the portable version
+        working-directory: ${{ env.APP }}
         run: |
-          dotnet publish UniDown.csproj -c Release -r win-x64 --self-contained true -p:SlimTools=true `
+          dotnet publish "$env:APP.csproj" -c Release -r win-x64 --self-contained true -p:SlimTools=true `
             -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true `
             -o bin\portable
-          Compress-Archive bin\portable\UniDown.exe UniDown-Portable.zip
-          "PORTABLE=UniDown-Portable.zip" | Add-Content $env:GITHUB_ENV
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Compress-Archive "bin\portable\$env:APP.exe" "$env:APP-Portable.zip"
+          "PORTABLE=$env:APP-Portable.zip" | Add-Content $env:GITHUB_ENV
 
       - name: Create the release
         working-directory: ${{ env.APP }}
