@@ -399,7 +399,6 @@ namespace UniPlayer
             PlaylistList.SelectedIndex = -1;
             SongList.Visibility = ArtistView.Visibility = HomeList.Visibility = Visibility.Collapsed;
             ResultList.ItemsSource = null;
-            _playedResults.Clear();
             ResultList.Visibility = Visibility.Visible;
             EmptyText.Text = $"Searching for \"{query}\"...";
             EmptyText.Visibility = Visibility.Visible;
@@ -440,14 +439,20 @@ namespace UniPlayer
         private async void ResultPlay_Click(object sender, RoutedEventArgs e)
         {
             if ((sender as Button)?.Tag is not SearchResult r) return;
-            _currentTrack = null;
-            await PlayResultAsync(r);
+            await PlayFromResultsAsync(r);
         }
 
         private async void ResultList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
         {
             if (ResultList.SelectedItem is not SearchResult r) return;
+            await PlayFromResultsAsync(r);
+        }
+
+        private async System.Threading.Tasks.Task PlayFromResultsAsync(SearchResult r)
+        {
             _currentTrack = null;
+            if (!ReferenceEquals(_results, ResultList.ItemsSource)) _playedResults.Clear();
+            _results = ResultList.ItemsSource as List<SearchResult>;
             await PlayResultAsync(r);
         }
 
@@ -593,7 +598,7 @@ namespace UniPlayer
                 events: {
                   onReady: function (e) { e.target.setVolume(+new URLSearchParams(location.search).get('vol')); },
                   onStateChange: function (e) { if (e.data === 0) chrome.webview.postMessage('ended'); },
-                  onError: function (e) { window.ytError = e.data; }
+                  onError: function () { chrome.webview.postMessage('error'); }
                 }
               });
             }
@@ -628,10 +633,23 @@ namespace UniPlayer
                 VideoHost, web, Microsoft.Web.WebView2.Core.CoreWebView2HostResourceAccessKind.Allow);
             Video.CoreWebView2.WebMessageReceived += (_, e) =>
             {
-                if (e.TryGetWebMessageAsString() != "ended") return;
-                if (_queue.Repeat == RepeatMode.Off) PlayNext(auto: true); // the next search result, like a playlist
+                var message = e.TryGetWebMessageAsString();
+                if (message == "error") YouTubeFailed();
+                if (message != "ended") return;
+                if (_queue.Repeat != RepeatMode.One) PlayNext(auto: true); // the next search result, like a playlist
                 else { SeekYouTube(0); YouTube("player.playVideo()"); }
             };
+        }
+
+        // Some videos refuse to play inside other apps: play the download instead, or go on without it.
+        private async void YouTubeFailed()
+        {
+            if (_currentResult is not { } r || !YouTubeOn) return;
+            VideoStatus.Text = "YouTube doesn't allow this one here; downloading it...";
+            try { await Online.GetPlayableAsync(r); } catch { }
+            if (_currentResult != r || !YouTubeOn) return; // another song was picked meanwhile
+            if (Online.IsReady(r)) await PlayResultAsync(r);
+            else PlayNext(auto: true);
         }
 
         private void HideVideo()
@@ -734,18 +752,25 @@ namespace UniPlayer
 
         // The search result playing now (from YouTube or downloaded), so Next goes down the results.
         private SearchResult? _currentResult;
+        private List<SearchResult>? _results; // the search it came from; a newer search doesn't change what plays next
         private readonly HashSet<SearchResult> _playedResults = new(); // for shuffle: each result once per search
 
-        // Next in the list, or with shuffle a random one not played yet.
+        // Next in the list, or with shuffle a random one not played yet. Repeat all starts over at the end.
         private T? NextItem<T>(List<T> items, T current, HashSet<T> played) where T : class
         {
             played.Add(current);
             if (!_queue.Shuffle)
             {
                 var i = items.IndexOf(current);
+                if (i >= 0 && i + 1 == items.Count && _queue.Repeat == RepeatMode.All) return items[0];
                 return i >= 0 && i + 1 < items.Count ? items[i + 1] : null;
             }
             var left = items.Where(x => !played.Contains(x)).ToList();
+            if (left.Count == 0 && _queue.Repeat == RepeatMode.All)
+            {
+                played.Clear();
+                left = items.Where(x => x != current || items.Count == 1).ToList();
+            }
             return left.Count == 0 ? null : left[Random.Shared.Next(left.Count)];
         }
 
@@ -806,13 +831,16 @@ namespace UniPlayer
                     return;
                 }
             }
-            if (_currentResult != null && ResultList.ItemsSource is List<SearchResult> results && !repeatOne)
+            if (_currentResult != null && _results != null && !repeatOne)
             {
-                var nextResult = NextItem(results, _currentResult, _playedResults);
+                var nextResult = NextItem(_results, _currentResult, _playedResults);
                 if (nextResult != null)
                 {
-                    ResultList.SelectedItem = nextResult;
-                    ResultList.ScrollIntoView(nextResult);
+                    if (ResultList.ItemsSource == _results)
+                    {
+                        ResultList.SelectedItem = nextResult;
+                        ResultList.ScrollIntoView(nextResult);
+                    }
                     await PlayResultAsync(nextResult);
                     return;
                 }
@@ -1054,6 +1082,7 @@ namespace UniPlayer
                 _playedTracks.Clear();
             }
             _currentTrack = t;
+            _results = null; // after the album, don't go on with an old search
             if (TrackList.ItemsSource == _albumTracks) TrackList.SelectedItem = t;
             if (t.Result == null)
             {
@@ -1136,7 +1165,7 @@ namespace UniPlayer
 
         private void SetUpTray()
         {
-            using (var stream = Application.GetResourceStream(new Uri("pack://application:,,,/Assets/UniDown.ico")).Stream)
+            using (var stream = Application.GetResourceStream(new Uri("pack://application:,,,/Assets/UniPlayer.ico")).Stream)
                 _tray.Icon = new System.Drawing.Icon(stream);
             _tray.Text = "UniPlayer";
             _tray.Visible = true;

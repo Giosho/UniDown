@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationIcon>Assets\UniDown.ico</ApplicationIcon>
   </PropertyGroup>
 
   <!-- Pass -p:SlimTools=true for the small web installer: the app downloads these on first run. -->

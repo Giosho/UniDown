@@ -8,7 +8,7 @@
 ; ==================================================
 
 #define MyAppName "UniDown"
-#define MyAppVersion "1.1.0"
+#define MyAppVersion "1.2.0"
 #define MyAppPublisher "Giosho"
 #define MyAppExeName "UniDown.exe"
 #define MyMutexName "UniDownMutex"

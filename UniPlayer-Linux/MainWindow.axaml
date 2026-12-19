@@ -3,7 +3,7 @@
         xmlns:local="using:UniPlayer"
         x:Class="UniPlayer.MainWindow"
         Title="UniPlayer" Width="1200" Height="800" MinWidth="360" MinHeight="480"
-        Icon="/Assets/UniDown.ico">
+        Icon="/Assets/UniPlayer.ico">
     <!-- Below 700 px wide (a phone, or a small window) the phone layout takes over: see ApplyLayout. -->
     <Window.Resources>
         <x:Double x:Key="CardSize">160</x:Double>

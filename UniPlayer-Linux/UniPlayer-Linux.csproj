@@ -8,7 +8,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>UniPlayer</AssemblyName>
     <RootNamespace>UniPlayer</RootNamespace>
-    <ApplicationIcon>..\UniDown\Assets\UniDown.ico</ApplicationIcon>
+    <ApplicationIcon>..\UniPlayer\Assets\UniPlayer.ico</ApplicationIcon>
     <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>
 
@@ -21,7 +21,7 @@
     <Compile Include="..\UniPlayer\Settings.cs" Link="Shared\Settings.cs" />
     <Compile Include="..\UniDown\ToolsUpdater.cs" Link="Shared\ToolsUpdater.cs" />
     <Compile Include="..\UniDown\AppSettings.cs" Link="Shared\AppSettings.cs" />
-    <AvaloniaResource Include="..\UniDown\Assets\UniDown.ico" Link="Assets\UniDown.ico" />
+    <AvaloniaResource Include="..\UniPlayer\Assets\UniPlayer.ico" Link="Assets\UniPlayer.ico" />
   </ItemGroup>
 
   <ItemGroup>

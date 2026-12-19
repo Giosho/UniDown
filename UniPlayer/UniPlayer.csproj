@@ -8,13 +8,13 @@
     <Nullable>enable</Nullable>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
-    <ApplicationIcon>..\UniDown\Assets\UniDown.ico</ApplicationIcon>
+    <ApplicationIcon>Assets\UniPlayer.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
     <!-- Same look as UniDown. -->
     <Page Include="..\UniDown\Theme.xaml" Link="Theme.xaml" />
-    <Resource Include="..\UniDown\Assets\UniDown.ico" Link="Assets\UniDown.ico" />
+    <Resource Include="Assets\UniPlayer.ico" />
     <!-- Same yt-dlp/ffmpeg updater as UniDown (it reads UniDown's stable/nightly choice). -->
     <Compile Include="..\UniDown\ToolsUpdater.cs" Link="Shared\ToolsUpdater.cs" />
     <Compile Include="..\UniDown\AppSettings.cs" Link="Shared\AppSettings.cs" />

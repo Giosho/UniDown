@@ -8,7 +8,7 @@
 ; ==================================================
 
 #define MyAppName "UniPlayer"
-#define MyAppVersion "0.3.2"
+#define MyAppVersion "0.3.3"
 #define MyAppPublisher "Giosho"
 #define MyAppExeName "UniPlayer.exe"
 #define MyMutexName "UniPlayerMutex"
@@ -24,7 +24,7 @@ DefaultDirName={autopf}\UniPlayer
 DefaultGroupName=UniPlayer
 OutputDir=Installer
 OutputBaseFilename=UniPlayer-Setup
-SetupIconFile=..\UniDown\Assets\UniDownDesc.ico
+SetupIconFile=Assets\UniPlayerDesc.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 PrivilegesRequired=admin
 Compression=lzma2/ultra
