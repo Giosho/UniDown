@@ -1,7 +1,10 @@
 package com.giosho.uniplayer.ytdlp
 
 import android.content.Context
+import android.content.Intent
 import android.media.MediaScannerConnection
+import android.net.Uri
+import android.os.Build
 import android.os.Environment
 import androidx.media3.exoplayer.ExoPlayer
 import com.yausername.ffmpeg.FFmpeg
@@ -33,6 +36,29 @@ class YtdlpModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("Ytdlp")
+
+    // Keeps the error when the app crashes, so it can be shown the next time it opens (src/crash.ts).
+    OnCreate {
+      val file = File(context.filesDir, "crash.txt")
+      val before = Thread.getDefaultUncaughtExceptionHandler()
+      Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+        try {
+          file.writeText("Android ${Build.VERSION.RELEASE}, ${Build.MANUFACTURER} ${Build.MODEL}\n${error.stackTraceToString()}")
+        } catch (_: Throwable) {
+          // nothing more can be done in an app that is crashing
+        }
+        before?.uncaughtException(thread, error)
+      }
+    }
+
+    // Opens Android's own installer on a downloaded update; it only accepts one signed with this app's key.
+    Function("installApk") { uri: String ->
+      context.startActivity(
+        Intent(Intent.ACTION_VIEW)
+          .setDataAndType(Uri.parse(uri), "application/vnd.android.package-archive")
+          .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+      )
+    }
 
     // expo-audio's playlist has no call for these three; they work on the same player, on the main thread like its own.
     // Adds a YouTube link (see StreamSource.kt).

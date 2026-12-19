@@ -26,6 +26,20 @@ export function Art({ name, cover, mine, size }: { name: string; cover?: string;
   );
 }
 
+/** A song's ＋ in a list: keeps it in Saved songs, or takes it out again; nothing is downloaded. */
+export function SaveMark({ title, on, onPress }: { title: string; on: boolean; onPress: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      style={[styles.mark, styles.center]}
+      hitSlop={6}
+      accessibilityLabel={on ? `Remove ${title} from saved songs` : `Save ${title}`}
+      accessibilityState={{ selected: on }}>
+      <Text style={[styles.markText, on && { color: C.accent }]}>{on ? '✓' : '＋'}</Text>
+    </Pressable>
+  );
+}
+
 /** A sheet that slides up from the bottom. */
 function Sheet({ visible, onClose, children }: { visible: boolean; onClose: () => void; children: React.ReactNode }) {
   return (
@@ -116,9 +130,11 @@ export function PlaylistSheet({
 
 /** Long-press on a song: play it next or queue it, add it to one of your playlists, or take it out of the one you're in. */
 export function AddSheet({
-  title, mine, inMine, onPlayNext, onQueue, onAdd, onNew, onRemove, onClose,
+  title, saved, onSave, mine, inMine, onPlayNext, onQueue, onAdd, onNew, onRemove, onClose,
 }: {
   title: string;
+  saved: boolean;
+  onSave: () => void; // or take it out again
   onPlayNext: () => void;
   onQueue: () => void;
   mine: MyPlaylist[];
@@ -137,6 +153,9 @@ export function AddSheet({
         </Pressable>
         <Pressable onPress={onQueue} style={[styles.button, styles.grow]}>
           <Text style={styles.buttonText}>Add to queue</Text>
+        </Pressable>
+        <Pressable onPress={onSave} style={[styles.button, styles.grow]} accessibilityLabel={saved ? 'Remove from saved songs' : 'Save the song'}>
+          <Text style={styles.buttonText}>{saved ? '✓  Saved' : '＋  Save'}</Text>
         </Pressable>
       </View>
       <Text style={styles.label}>Add to playlist</Text>
@@ -195,6 +214,8 @@ export function QueueSheet({
 
 const styles = StyleSheet.create({
   center: { alignItems: 'center', justifyContent: 'center' },
+  mark: { width: 36, height: 36, borderRadius: 18, backgroundColor: C.hover },
+  markText: { color: C.text, fontSize: 16, fontWeight: '700' },
   backdrop: { flex: 1, backgroundColor: '#000000AA' },
   sheet: { backgroundColor: C.bg, borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: 20, paddingBottom: 12 },
   handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: C.track, marginVertical: 10 },

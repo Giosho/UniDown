@@ -1,10 +1,11 @@
 // An artist's albums and their songs, from Apple's free iTunes catalog (official releases). Same as the PC app.
-import { getJson } from '@/net';
+import { getJson, getText } from '@/net';
 import type { Result } from '@/online';
 
-export type Artist = { id: number; name: string; about: string; cover: string };
-export type Album = { id: number; name: string; year: string; cover: string };
-export type Track = { number: number; title: string; artist: string; duration: number };
+// An id that is text is YouTube's, for what only YouTube has (accounts.ts); Apple's are numbers.
+export type Artist = { id: number | string; name: string; about: string; cover: string };
+export type Album = { id: number | string; name: string; year: string; cover: string };
+export type Track = { number: number; title: string; artist: string; duration: number; video?: Result }; // video: already known
 
 const API = 'https://itunes.apple.com';
 const simple = (s = '') => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
@@ -14,10 +15,51 @@ export const sameName = (a: string, b: string) => simple(a) === simple(b);
 export async function artistsLike(name: string): Promise<Artist[]> {
   const found = await getJson(`${API}/search?media=music&entity=musicArtist&limit=10&term=${encodeURIComponent(name)}`);
   const ids = (found.results ?? []).map((a: Row) => a.artistId).join();
-  const list = ids ? parseArtists(await getJson(`${API}/lookup?entity=album&limit=1&id=${ids}`), name) : [];
-  if (!list.length) throw new Error(`No artist called "${name}" was found.`);
-  return list;
+  if (ids) return parseArtists(await getJson(`${API}/lookup?entity=album&limit=1&id=${ids}`), name);
+  return / band$/i.test(name) ? artistsLike(name.replace(/ band$/i, '')) : []; // "In Flames band" finds nothing
 }
+
+/** The artist who recorded this song, which tells apart those with the same name; undefined if the catalog doesn't have it. */
+export async function artistOfSong(name: string, title: string): Promise<Artist | undefined> {
+  const term = encodeURIComponent(`${name} ${songName(title, name)}`);
+  return parseArtistOfSong(await getJson(`${API}/search?media=music&entity=song&limit=50&term=${term}`), name, title);
+}
+
+/** "Pacha - Dream (Official Video)" by Pacha is called "Dream". */
+function songName(title: string, artist: string) {
+  const [, by, rest] = /^(.+?)\s+[-–—]\s+(.+)$/.exec(title) ?? [];
+  return (by && simple(by).includes(simple(artist)) ? rest : title).replace(/\s*[([].*$/, '').trim() || title;
+}
+
+export function parseArtistOfSong(json: { results?: Row[] }, name: string, title: string): Artist | undefined {
+  const wanted = simple(songName(title, name));
+  const r = (json.results ?? []).find((x) => {
+    const song = simple(songName(String(x.trackName ?? ''), name));
+    return sameName(String(x.artistName ?? ''), name) && (song === wanted || (song.length > 3 && wanted.includes(song)));
+  });
+  return r && { id: Number(r.artistId), name: String(r.artistName), about: String(r.primaryGenreName ?? ''), cover: coverOf(r) };
+}
+
+const pictures = new Map<number, Promise<string>>();
+/** The artist's own picture, from their Apple Music page because the catalog has none; '' if they have none there either. */
+export function pictureOf(artistId: number): Promise<string> {
+  let p = pictures.get(artistId);
+  if (!p) {
+    p = getText(`https://music.apple.com/us/artist/${artistId}`).then(parsePicture, () => '');
+    pictures.set(artistId, p);
+    p.then((found) => found || pictures.delete(artistId)); // maybe the connection: look again next time
+  }
+  return p;
+}
+
+export function parsePicture(page: string): string {
+  const url = /<meta[^>]+og:image"[^>]+content="([^"]+)"/.exec(page)?.[1] ?? '';
+  return url.includes('mzstatic.com') ? url.replace(/[^/]+$/, '300x300cc.jpg') : ''; // else it is Apple's own logo
+}
+
+/** The artist a song search is about: the one called that, or (a typing mistake) one whose songs came up. */
+export const artistIn = (artists: Artist[], query: string, found: Result[]) =>
+  artists.find((a) => sameName(a.name, query)) ?? artists.find((a) => found.slice(0, 5).some((r) => sameName(cleanArtist(r.artist), a.name)));
 
 /** An artist's albums, newest first. */
 export async function albumsOf(artistId: number): Promise<Album[]> {
@@ -29,6 +71,7 @@ export async function tracksOf(albumId: number): Promise<Track[]> {
 }
 
 type Row = Record<string, string | number | undefined>;
+const coverOf = (r: Row) => String(r.artworkUrl100 ?? '').replace('100x100', '300x300');
 
 /** Each artist's row is followed by an album of theirs; artists without one have nothing to open, so they are left out. */
 export function parseArtists(json: { results?: Row[] }, name: string): Artist[] {
@@ -53,7 +96,7 @@ export function parseAlbums(json: { results?: Row[] }): Album[] {
       id: Number(r.collectionId),
       name: String(r.collectionName ?? ''),
       year: String(r.releaseDate ?? '').slice(0, 4),
-      cover: String(r.artworkUrl100 ?? '').replace('100x100', '300x300'),
+      cover: coverOf(r),
     }))
     .filter((a) => !seen.has(simple(a.name)) && !!seen.add(simple(a.name))) // explicit and clean editions are one album
     .sort((a, b) => b.year.localeCompare(a.year));
@@ -124,5 +167,11 @@ if (__DEV__) {
   console.assert(pickVideo([v('album', 2100), v('live', 230), v('song', 190)], 'X', 184)?.id === 'song', 'pickVideo length');
   console.assert(pickVideo([v('other', 185), v('own', 186, 'Deicide - Topic')], 'Deicide', 184)?.id === 'own', 'pickVideo own');
   console.assert(artistsIn(['Deicide - A', 'deicide - B', 'Queen – C', 'no artist']).join() === 'Deicide,Queen', 'artistsIn');
+  const songs = { results: [{ artistId: 1, artistName: 'Pacha', trackName: 'Pacha Mama' }, { artistId: 2, artistName: 'Other', trackName: 'Dream' }, { artistId: 3, artistName: 'Pacha', trackName: 'Dream' }] };
+  console.assert(parseArtistOfSong(songs, 'PACHA', 'Pacha - Dream (Official Video)')?.id === 3, 'the Pacha who has that song');
+  console.assert(!parseArtistOfSong(songs, 'Pacha', 'Pacha - Something else'), 'none of them has that song');
+  console.assert(parsePicture('<meta property="og:image" content="https://is1-ssl.mzstatic.com/a/b.png/1200x630cw.png">') === 'https://is1-ssl.mzstatic.com/a/b.png/300x300cc.jpg', 'parsePicture');
+  const named = [{ id: 1, name: 'Inflamed' }, { id: 2, name: 'In Flames' }] as Artist[];
+  console.assert(artistIn(named, 'inflames', [])?.id === 2 && artistIn(named, 'in flams', [v('a', 1, 'In Flames - Topic')])?.id === 2 && !artistIn(named, 'x', []), 'artistIn');
   console.assert(cleanArtist('Queen - Topic') === 'Queen' && cleanArtist('DaftPunkVEVO') === 'DaftPunk', 'cleanArtist');
 }

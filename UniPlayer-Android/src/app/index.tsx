@@ -6,18 +6,21 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 
 import { formatTime, loadLibrary, makeQueue, shuffleAll, type Playlist, type Song } from '@/library';
-import { Home, TabBar } from '@/home';
+import { Home, TabBar, type Section } from '@/home';
 import { addSong, forgetLinks, prepare, removeAt, save, search, toSong, type Result } from '@/online';
-import { Artists, trackKey } from '@/artists';
-import { artistsIn, cleanArtist, type Track } from '@/discography';
-import { AddSheet, Art, PlaylistSheet, QueueSheet } from '@/playlist-ui';
+import { Artists, trackKey, type Request } from '@/artists';
+import { artistIn, artistsIn, artistsLike, cleanArtist, pictureOf, type Artist, type Track } from '@/discography';
+import { AddSheet, Art, PlaylistSheet, QueueSheet, SaveMark } from '@/playlist-ui';
 import { dropCover, keepCover, loadMine, saveMine, summary, type MyPlaylist } from '@/playlists';
 import { MiniBar, NowPlaying, type Controls, type Playing } from '@/now-playing';
 import { YouTubeEngine, yt, type WebHandle, type YouTubeStatus } from '@/youtube-player';
 import { afterFailure, findVideo, insertAfter, itemArtist, itemDuration, itemKey, itemTitle, playable, resultOf, runAround, type Item } from '@/queue';
 import { loadHistory, most, played, recent } from '@/history';
 import { listen } from '@/listening';
+import { flip, isSaved, keepSaved, loadSaved, type Saved } from '@/saved';
 import { Recap } from '@/recap';
+import { offerCrashReport } from '@/crash';
+import { UpdateBar } from '@/update';
 
 const C = { bg: '#16161C', surface: '#20202A', hover: '#2B2B38', text: '#F2F2F7', muted: '#9A9AAE', accent: '#7C5CFF', track: '#33333F' };
 const REPEAT: AudioPlaylistLoopMode[] = ['none', 'all', 'single'];
@@ -33,7 +36,7 @@ const thumbOf = (i?: Item) => {
 // One player for the whole app run, so music keeps playing whatever the screen does.
 const player = createAudioPlaylist({ loop: 'none' });
 
-type View_ = { key: string; name: string; kind: 'FOLDER' | 'PLAYLIST' | 'HISTORY'; rows: Item[]; cover?: string; mine?: MyPlaylist };
+type View_ = { key: string; name: string; kind: 'FOLDER' | 'PLAYLIST' | 'HISTORY' | 'SAVED'; rows: Item[]; cover?: string; mine?: MyPlaylist };
 
 export default function Library() {
   const [allowed, setAllowed] = useState<boolean | null>(null);
@@ -49,12 +52,15 @@ export default function Library() {
   const [repeat, setRepeat] = useState<AudioPlaylistLoopMode>('none');
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<Result[] | null>(null);
+  const [band, setBand] = useState<Artist | null>(null); // the artist the search is about, above the songs
   const [searching, setSearching] = useState(false);
   const [busy, setBusy] = useState<Record<string, string>>({});
   const searchCount = useRef(0);
-  const [section, setSection] = useState<'home' | 'search' | 'library'>('home'); // the bottom tab bar
+  const [section, setSection] = useState<Section>('home'); // the bottom tab bar
   const [findArtists, setFindArtists] = useState(false); // Search tab: songs or artists
-  const [artistRequest, setArtistRequest] = useState<{ name: string; n: number } | null>(null);
+  const [artistRequest, setArtistRequest] = useState<Request | null>(null);
+  const [saved, setSaved] = useState(loadSaved);
+  const savedFrom = useRef<Section>('library'); // the tab a saved album or artist was opened from
   const [trackStatus, setTrackStatus] = useState<Record<string, string>>({});
   const [history, setHistory] = useState(loadHistory);
   const [sleep, setSleep] = useState<{ label: string; until?: number; end?: string } | null>(null);
@@ -105,6 +111,7 @@ export default function Library() {
   useEffect(() => {
     setAudioModeAsync({ playsInSilentMode: true, shouldPlayInBackground: true, interruptionMode: 'doNotMix' });
     askPermission();
+    offerCrashReport();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -287,13 +294,22 @@ export default function Library() {
     if (!query.trim()) return;
     setSearching(true);
     setResults([]);
+    setBand(null);
     const thisSearch = ++searchCount.current;
+    const artists = artistsLike(query.trim()).catch((): Artist[] => []); // the songs are what counts here
     try {
       const found = await search(query.trim());
       if (thisSearch !== searchCount.current) return; // you searched for something else meanwhile
       setResults(found);
       // The likeliest taps, downloaded one at a time (never at once, which slows the phone) so they start instantly.
       preload(found.slice(0, 3), thisSearch);
+      artists.then(async (list) => {
+        const a = artistIn(list, query.trim(), found);
+        if (!a || thisSearch !== searchCount.current) return;
+        setBand(a);
+        const cover = await pictureOf(Number(a.id));
+        if (cover && thisSearch === searchCount.current) setBand({ ...a, cover });
+      });
     } catch (e) {
       if (thisSearch === searchCount.current) Alert.alert('Search failed', String(e));
     } finally {
@@ -325,18 +341,18 @@ export default function Library() {
       Alert.alert(`Could not get "${r.title}"`, String(e));
     }
   }
-  const saveOnline = (r: Result) => withBusy(r, 'Saving…', () => save(r).then(refresh), 'Saved');
+  const saveOnline = (r: Result) => withBusy(r, 'Downloading…', () => save(r).then(refresh), 'Downloaded');
 
   async function saveAlbum(tracks: Track[]) {
-    ToastAndroid.show('Saving the album to Download/UniPlayer…', ToastAndroid.SHORT);
+    ToastAndroid.show('Downloading the album to Download/UniPlayer…', ToastAndroid.SHORT);
     for (const t of tracks) {
       const tk = trackKey(t);
-      setTrackStatus((s) => ({ ...s, [tk]: 'Saving…' }));
+      setTrackStatus((s) => ({ ...s, [tk]: 'Downloading…' }));
       try {
         const r = await findVideo(t);
         if (!r) throw new Error('Not found on YouTube.');
         await save(r);
-        setTrackStatus((s) => ({ ...s, [tk]: 'Saved' }));
+        setTrackStatus((s) => ({ ...s, [tk]: 'Downloaded' }));
       } catch (e) {
         setTrackStatus((s) => ({ ...s, [tk]: e instanceof Error ? e.message : 'Failed' }));
       }
@@ -351,6 +367,7 @@ export default function Library() {
     // A phone song from the history or a playlist is looked up fresh, so a deleted one just drops out.
     const fresh = (i: Item): Item[] => (i.kind !== 'song' ? [i] : byId.has(i.song.id) ? [song(byId.get(i.song.id)!)] : []);
     return [
+      { key: 'saved:songs', name: 'Saved songs', kind: 'SAVED' as const, rows: saved.songs.flatMap(fresh) },
       ...playlists.slice(0, 1).map((p) => ({ key: `folder:${p.name}`, name: p.name, kind: 'FOLDER' as const, rows: p.songs.map(song) })),
       { key: 'history:Recently played', name: 'Recently played', kind: 'HISTORY' as const, rows: recent(history).flatMap(fresh) },
       { key: 'history:Most played', name: 'Most played', kind: 'HISTORY' as const, rows: most(history).flatMap(fresh) },
@@ -364,13 +381,30 @@ export default function Library() {
         rows: m.ids.flatMap((id) => (byId.has(id) ? [song(byId.get(id)!)] : m.online?.[id] ? [m.online[id]] : [])),
       })),
     ];
-  }, [playlists, history, mine]);
-  const view = views.find((v) => v.key === selected) ?? views[0];
+  }, [playlists, history, mine, saved.songs]);
+  // The Library's lists of saved albums and artists, which are opened and not played like the others.
+  const savedRows: { id: number | string; name: string; sub: string; cover: string; open: Request }[] | null =
+    selected === 'saved:albums'
+      ? saved.albums.map((a) => ({ id: a.id, name: a.name, sub: [a.by.name, a.year].filter(Boolean).join(' · '), cover: a.cover, open: { album: a } }))
+      : selected === 'saved:artists'
+        ? saved.artists.map((a) => ({ id: a.id, name: a.name, sub: a.about, cover: a.cover, open: { artist: a } }))
+        : null;
+  const view = savedRows ? undefined : (views.find((v) => v.key === selected) ?? views[0]);
   const rows = view?.rows ?? [];
 
   function changeMine(next: MyPlaylist[]) {
     setMine(next);
     saveMine(next);
+  }
+
+  function changeSaved(next: Saved) {
+    setSaved(next);
+    keepSaved(next);
+  }
+
+  function toggleSong(item: Item) {
+    ToastAndroid.show(isSaved(saved.songs, item) ? 'Removed from Saved songs' : 'Saved to your Library', ToastAndroid.SHORT);
+    changeSaved({ ...saved, songs: flip(saved.songs, item) });
   }
 
   /** Adds an item to a playlist's list; an online one keeps its details so it can be played later. */
@@ -441,10 +475,21 @@ export default function Library() {
   }
 
   // ---- Artists ----
-  function openArtist(name: string) {
+  function openRequest(r: Request) {
     setSection('search');
     setFindArtists(true);
-    setArtistRequest({ name: cleanArtist(name), n: Date.now() });
+    setArtistRequest(r);
+  }
+
+  /** The artist of something playable; a YouTube video's by its account, since many share a name. */
+  function openArtistOf(i: Item) {
+    const r = i.kind === 'online' ? i.r : i.kind === 'track' ? i.t.video : undefined;
+    openRequest(r ? { video: r } : { name: cleanArtist(itemArtist(i)) });
+  }
+
+  function openSaved(r: Request) {
+    savedFrom.current = section;
+    openRequest(r);
   }
 
   // ---- One set of controls, whether the app's player or YouTube's is playing ----
@@ -616,10 +661,12 @@ export default function Library() {
     repeatLabel: REPEAT_LABEL[repeat],
     repeatOn: repeat !== 'none',
     onRepeat: () => setRepeat(REPEAT[(REPEAT.indexOf(repeat) + 1) % REPEAT.length]),
-    onArtist: (name) => {
+    onArtist: () => {
       setOpen(false);
-      openArtist(name);
+      if (nowItem) openArtistOf(nowItem);
     },
+    saved: !!nowItem && isSaved(saved.songs, nowItem),
+    onSave: () => nowItem && toggleSong(nowItem),
     sleepLabel: sleep?.label ?? 'Sleep',
     onSleep: cycleSleep,
     onQueue: () => setUpNextOpen(true),
@@ -631,6 +678,19 @@ export default function Library() {
   const videoStyle = slot
     ? { position: 'absolute' as const, left: slot.x - origin.x, top: slot.y - origin.y, width: slot.width, height: slot.height, borderRadius: open ? 12 : 6, overflow: 'hidden' as const }
     : styles.hiddenVideo;
+
+  const chip = (p: View_) => (
+    <Pressable
+      key={p.key}
+      onPress={() => {
+        setSelected(p.key);
+        setReorder(false);
+      }}
+      style={[styles.chip, p.key === view?.key && styles.chipOn, !!p.mine && styles.mineChip]}>
+      {!!p.mine && <Art name={p.name} cover={p.cover} mine size={22} />}
+      <Text style={styles.text}>{p.name}</Text>
+    </Pressable>
+  );
 
   if (allowed === false) {
     return (
@@ -650,6 +710,7 @@ export default function Library() {
       onLayout={() => rootRef.current?.measureInWindow((x, y) => setOrigin({ x, y }))}>
     <SafeAreaView style={styles.screen} edges={['top', 'left', 'right']}>
       <Text style={styles.title}>{section === 'home' ? 'Home' : section === 'search' ? 'Search' : 'Library'}</Text>
+      <UpdateBar />
 
       {section === 'search' && (
         <View style={styles.chipRow}>
@@ -696,6 +757,8 @@ export default function Library() {
       {section === 'home' ? (
         <Home
           views={views}
+          saved={saved}
+          onSaved={openSaved}
           thumbOf={thumbOf}
           onPlay={playItems}
           onRecap={() => setRecapOpen(true)}
@@ -710,11 +773,16 @@ export default function Library() {
           suggestions={artistsIn(playlists[0]?.songs.map((s) => s.title) ?? [])}
           request={artistRequest}
           onRequested={() => setArtistRequest(null)}
+          onLeave={() => setSection(savedFrom.current)}
+          saved={saved}
+          onSaveArtist={(a) => changeSaved({ ...saved, artists: flip(saved.artists, a) })}
+          onSaveAlbum={(a) => changeSaved({ ...saved, albums: flip(saved.albums, a) })}
+          onSaveSong={(t) => toggleSong({ kind: 'track', t })}
           status={trackStatus}
           playing={nowItem?.kind === 'track' ? trackKey(nowItem.t) : null}
           onPlay={(tracks, i) => playItems(tracks.map((t) => ({ kind: 'track', t })), i)}
           onMore={(t) => setAddFor({ kind: 'track', t })}
-          onSaveAll={saveAlbum}
+          onDownload={saveAlbum}
         />
       ) : section === 'search' && !results ? (
         <Text style={[styles.muted, styles.empty]}>Find any song and play it right away.</Text>
@@ -722,6 +790,18 @@ export default function Library() {
         <FlatList
           data={results}
           keyExtractor={(r) => r.id}
+          ListHeaderComponent={
+            band ? (
+              <Pressable onPress={() => openRequest({ name: band.name })} style={styles.row} accessibilityLabel={`Open ${band.name}, artist`}>
+                <Art name={band.name} cover={band.cover} mine size={56} />
+                <View style={styles.grow}>
+                  <Text style={styles.text} numberOfLines={1}>{band.name}</Text>
+                  <Text style={styles.muted} numberOfLines={1}>{`Artist · ${band.about}`}</Text>
+                </View>
+                <Text style={styles.muted}>›</Text>
+              </Pressable>
+            ) : undefined
+          }
           ListEmptyComponent={
             <Text style={[styles.muted, styles.empty]}>{searching ? 'Searching…' : 'Nothing found.'}</Text>
           }
@@ -733,42 +813,39 @@ export default function Library() {
               <Image source={{ uri: `https://i.ytimg.com/vi/${item.id}/mqdefault.jpg` }} style={styles.rowThumb} contentFit="cover" />
               <View style={styles.grow}>
                 <Text style={styles.text} numberOfLines={1}>{item.title}</Text>
-                {busy[item.id] ? (
-                  <Text style={styles.muted} numberOfLines={1}>{busy[item.id]}</Text>
-                ) : (
-                  <Text style={styles.muted} numberOfLines={1}>
-                    <Text style={styles.artistLink} onPress={() => openArtist(item.artist)} accessibilityRole="link">
-                      {cleanArtist(item.artist)}
-                    </Text>
-                    {` · ${formatTime(item.duration)}`}
+                <Text style={styles.muted} numberOfLines={1}>
+                  <Text style={styles.artistLink} onPress={() => openArtistOf({ kind: 'online', r: item })} accessibilityRole="link">
+                    {cleanArtist(item.artist)}
                   </Text>
-                )}
+                  {` · ${busy[item.id] || formatTime(item.duration)}`}
+                </Text>
               </View>
-              <Pressable accessibilityLabel={`Save ${item.title}`} onPress={() => saveOnline(item)} style={styles.small}>
-                <Text style={styles.text}>Save</Text>
+              <SaveMark title={item.title} on={isSaved(saved.songs, { kind: 'online', r: item })} onPress={() => toggleSong({ kind: 'online', r: item })} />
+              <Pressable accessibilityLabel={`Download ${item.title}`} onPress={() => saveOnline(item)} hitSlop={6} style={styles.moveBtn}>
+                <Text style={styles.text}>⤓</Text>
               </Pressable>
             </Pressable>
           )}
         />
       ) : (
         <>
-          <View>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
-              <Pressable onPress={() => setSheet({ editing: null })} style={[styles.chip, styles.newChip]} accessibilityLabel="New playlist">
-                <Text style={styles.text}>＋ New</Text>
-              </Pressable>
-              {views.map((p) => (
+          <View style={styles.chipBar}>
+            {/* These two stay put; the rest scrolls beside them. */}
+            <Pressable onPress={() => setSheet({ editing: null })} style={[styles.chip, styles.newChip]} accessibilityLabel="New playlist">
+              <Text style={styles.text}>＋ New</Text>
+            </Pressable>
+            {chip(views[0])}
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.grow} contentContainerStyle={styles.chips}>
+              {([['saved:albums', 'Albums'], ['saved:artists', 'Artists']] as const).map(([key, name]) => (
                 <Pressable
-                  key={p.key}
-                  onPress={() => {
-                    setSelected(p.key);
-                    setReorder(false);
-                  }}
-                  style={[styles.chip, p.key === view?.key && styles.chipOn, !!p.mine && styles.mineChip]}>
-                  {!!p.mine && <Art name={p.name} cover={p.cover} mine size={22} />}
-                  <Text style={styles.text}>{p.name}</Text>
+                  key={key}
+                  onPress={() => setSelected(key)}
+                  style={[styles.chip, selected === key && styles.chipOn]}
+                  accessibilityLabel={`Saved ${name.toLowerCase()}`}>
+                  <Text style={styles.text}>{name}</Text>
                 </Pressable>
               ))}
+              {views.slice(1).map(chip)}
             </ScrollView>
           </View>
 
@@ -778,7 +855,7 @@ export default function Library() {
                 disabled={!view.mine}
                 onPress={() => setSheet({ editing: view.mine ?? null })}
                 accessibilityLabel="Edit name and picture">
-                <Art name={view.name} cover={view.cover} mine={!!view.mine} size={84} />
+                <Art name={view.name} cover={view.cover} mine={!!view.mine || view.kind === 'SAVED'} size={84} />
               </Pressable>
               <View style={styles.grow}>
                 <Text style={styles.kind}>{view.kind}</Text>
@@ -810,48 +887,72 @@ export default function Library() {
             </View>
           )}
 
-          <FlatList
-            data={rows}
-            keyExtractor={(it, i) => `${i}:${itemKey(it)}`}
-            refreshing={loading}
-            onRefresh={refresh}
-            ListEmptyComponent={
-              <Text style={[styles.muted, styles.empty]}>
-                {loading
-                  ? 'Looking for music…'
-                  : view?.mine
-                    ? 'Nothing here yet.\n\nPress and hold any song, search result or album song to add it.'
-                    : view?.kind === 'HISTORY'
-                      ? 'Songs you play show up here.'
-                      : 'No music found. Pull down to look again.'}
-              </Text>
-            }
-            renderItem={({ item, index: j }) => (
-              <Pressable
-                onPress={() => playItems(makeQueue(rows, j, shuffle), shuffle ? 0 : j)}
-                onLongPress={() => setAddFor(item)}
-                style={[styles.row, itemKey(item) === nowKey && styles.rowOn]}>
-                <View style={styles.grow}>
-                  <Text style={styles.text} numberOfLines={1}>{itemTitle(item)}</Text>
-                  {item.kind !== 'song' && (
-                    <Text style={styles.muted} numberOfLines={1}>{`${cleanArtist(itemArtist(item))} · online`}</Text>
-                  )}
-                </View>
-                {reorder ? (
-                  <View style={styles.moves}>
-                    <Pressable onPress={() => move(j, -1)} disabled={j === 0} hitSlop={6} style={styles.moveBtn} accessibilityLabel={`Move ${itemTitle(item)} up`}>
-                      <Text style={[styles.text, j === 0 && styles.dim]}>↑</Text>
-                    </Pressable>
-                    <Pressable onPress={() => move(j, 1)} disabled={j === rows.length - 1} hitSlop={6} style={styles.moveBtn} accessibilityLabel={`Move ${itemTitle(item)} down`}>
-                      <Text style={[styles.text, j === rows.length - 1 && styles.dim]}>↓</Text>
-                    </Pressable>
+          {savedRows ? (
+            <FlatList
+              data={savedRows}
+              keyExtractor={(x) => `${x.id}`}
+              ListEmptyComponent={
+                <Text style={[styles.muted, styles.empty]}>
+                  {selected === 'saved:albums' ? 'No saved albums yet.\n\nOpen an album' : 'No saved artists yet.\n\nOpen an artist'} in Search and tap ＋ Save.
+                </Text>
+              }
+              renderItem={({ item }) => (
+                <Pressable onPress={() => openSaved(item.open)} style={styles.row} accessibilityLabel={`Open ${item.name}`}>
+                  <Art name={item.name} cover={item.cover} mine size={56} />
+                  <View style={styles.grow}>
+                    <Text style={styles.text} numberOfLines={1}>{item.name}</Text>
+                    <Text style={styles.muted} numberOfLines={1}>{item.sub}</Text>
                   </View>
-                ) : (
-                  <Text style={styles.muted}>{formatTime(itemDuration(item))}</Text>
-                )}
-              </Pressable>
-            )}
-          />
+                </Pressable>
+              )}
+            />
+          ) : (
+            <FlatList
+              data={rows}
+              keyExtractor={(it, i) => `${i}:${itemKey(it)}`}
+              refreshing={loading}
+              onRefresh={refresh}
+              ListEmptyComponent={
+                <Text style={[styles.muted, styles.empty]}>
+                  {loading
+                    ? 'Looking for music…'
+                    : view?.mine
+                      ? 'Nothing here yet.\n\nPress and hold any song, search result or album song to add it.'
+                      : view?.kind === 'HISTORY'
+                        ? 'Songs you play show up here.'
+                        : view?.kind === 'SAVED'
+                          ? 'No saved songs yet.\n\nTap ＋ next to a song in Search, or press and hold any song.'
+                          : 'No music found. Pull down to look again.'}
+                </Text>
+              }
+              renderItem={({ item, index: j }) => (
+                <Pressable
+                  onPress={() => playItems(makeQueue(rows, j, shuffle), shuffle ? 0 : j)}
+                  onLongPress={() => setAddFor(item)}
+                  style={[styles.row, itemKey(item) === nowKey && styles.rowOn]}>
+                  <View style={styles.grow}>
+                    <Text style={styles.text} numberOfLines={1}>{itemTitle(item)}</Text>
+                    {item.kind !== 'song' && (
+                      <Text style={styles.muted} numberOfLines={1}>{`${cleanArtist(itemArtist(item))} · online`}</Text>
+                    )}
+                  </View>
+                  {reorder ? (
+                    <View style={styles.moves}>
+                      <Pressable onPress={() => move(j, -1)} disabled={j === 0} hitSlop={6} style={styles.moveBtn} accessibilityLabel={`Move ${itemTitle(item)} up`}>
+                        <Text style={[styles.text, j === 0 && styles.dim]}>↑</Text>
+                      </Pressable>
+                      <Pressable onPress={() => move(j, 1)} disabled={j === rows.length - 1} hitSlop={6} style={styles.moveBtn} accessibilityLabel={`Move ${itemTitle(item)} down`}>
+                        <Text style={[styles.text, j === rows.length - 1 && styles.dim]}>↓</Text>
+                      </Pressable>
+                    </View>
+                  ) : (
+                    <Text style={styles.muted}>{formatTime(itemDuration(item))}</Text>
+                  )}
+                  {view?.kind === 'SAVED' && <SaveMark title={itemTitle(item)} on onPress={() => toggleSong(item)} />}
+                </Pressable>
+              )}
+            />
+          )}
         </>
       )}
 
@@ -877,6 +978,11 @@ export default function Library() {
       {addFor && (
         <AddSheet
           title={itemTitle(addFor)}
+          saved={isSaved(saved.songs, addFor)}
+          onSave={() => {
+            toggleSong(addFor);
+            setAddFor(null);
+          }}
           mine={mine}
           inMine={section === 'library' && !!view?.mine?.ids.includes(itemKey(addFor))}
           onPlayNext={() => enqueue(addFor, true)}
@@ -939,7 +1045,8 @@ const styles = StyleSheet.create({
   grow: { flex: 1, gap: 2 },
   searchRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingBottom: 12 },
   search: { flex: 1, backgroundColor: C.surface, color: C.text, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 10, fontSize: 15 },
-  chips: { gap: 8, paddingHorizontal: 16, paddingBottom: 12 },
+  chipBar: { flexDirection: 'row', gap: 8, paddingLeft: 16, paddingBottom: 12 },
+  chips: { gap: 8, paddingRight: 16 },
   chip: { backgroundColor: C.surface, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 8 },
   chipOn: { backgroundColor: C.accent },
   newChip: { borderWidth: 1, borderColor: C.track, backgroundColor: C.bg },
@@ -955,7 +1062,6 @@ const styles = StyleSheet.create({
   rowOn: { backgroundColor: C.surface },
   rowThumb: { width: 56, height: 42, borderRadius: 4, backgroundColor: '#000' },
   accentBtn: { backgroundColor: C.accent, borderRadius: 26, paddingHorizontal: 20, paddingVertical: 12 },
-  small: { paddingVertical: 8, minWidth: 72 },
   moves: { flexDirection: 'row', gap: 4 },
   moveBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', backgroundColor: C.surface, borderRadius: 18 },
   dim: { opacity: 0.3 },

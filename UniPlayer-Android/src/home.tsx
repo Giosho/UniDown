@@ -1,11 +1,14 @@
 import { Image } from 'expo-image';
 import { SymbolView } from 'expo-symbols';
-import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Alert, FlatList, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { minutesIn } from '@/listening';
 import { Art, C } from '@/playlist-ui';
 import { itemTitle, type Item } from '@/queue';
+import type { Request } from '@/artists';
+import type { Saved } from '@/saved';
 
 export type Section = 'home' | 'search' | 'library';
 
@@ -38,11 +41,15 @@ export function TabBar({ section, onChange }: { section: Section; onChange: (s: 
   );
 }
 
-export type Shelf = { key: string; name: string; kind: 'FOLDER' | 'PLAYLIST' | 'HISTORY'; rows: Item[]; cover?: string; mine?: unknown };
+export type Shelf = { key: string; name: string; kind: 'FOLDER' | 'PLAYLIST' | 'HISTORY' | 'SAVED'; rows: Item[]; cover?: string; mine?: unknown };
 
-/** The Home tab: what you played lately and your playlists, as rows of cards (like a streaming app's home). */
-export function Home({ views, thumbOf, onPlay, onOpen, onRecap }: {
+type Card = { key: string; name: string; sub: string; cover?: string; mine: boolean; open: () => void };
+
+/** The Home tab: what you played lately, your playlists and what you saved, as rows of cards (like a streaming app's home). */
+export function Home({ views, saved, onSaved, thumbOf, onPlay, onOpen, onRecap }: {
   views: Shelf[];
+  saved: Saved;
+  onSaved: (r: Request) => void;
   thumbOf: (i: Item) => string | undefined;
   onPlay: (rows: Item[], i: number) => void;
   onOpen: (key: string) => void;
@@ -50,6 +57,7 @@ export function Home({ views, thumbOf, onPlay, onOpen, onRecap }: {
 }) {
   const recent = views.find((v) => v.key === 'history:Recently played')?.rows ?? [];
   const most = views.find((v) => v.key === 'history:Most played')?.rows ?? [];
+  const savedSongs = views.find((v) => v.kind === 'SAVED')?.rows ?? [];
   const playlists = views.filter((v) => v.kind === 'PLAYLIST');
   const folders = views.filter((v) => v.kind === 'FOLDER');
   const year = String(new Date().getFullYear());
@@ -78,7 +86,9 @@ export function Home({ views, thumbOf, onPlay, onOpen, onRecap }: {
       </View>
     );
 
-  const lists = (title: string, shelf: Shelf[]) =>
+  const list = (v: Shelf): Card => ({ key: v.key, name: v.name, sub: `${v.rows.length} songs`, cover: v.cover, mine: !!v.mine, open: () => onOpen(v.key) });
+
+  const cards = (title: string, shelf: Card[]) =>
     shelf.length > 0 && (
       <View style={styles.shelf}>
         <Text style={styles.heading}>{title}</Text>
@@ -89,10 +99,10 @@ export function Home({ views, thumbOf, onPlay, onOpen, onRecap }: {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.cards}
           renderItem={({ item }) => (
-            <Pressable onPress={() => onOpen(item.key)} style={styles.card} accessibilityLabel={`Open ${item.name}`}>
-              <Art name={item.name} cover={item.cover} mine={!!item.mine} size={ART} />
+            <Pressable onPress={item.open} style={styles.card} accessibilityLabel={`Open ${item.name}`}>
+              <Art name={item.name} cover={item.cover} mine={item.mine} size={ART} />
               <Text style={styles.name} numberOfLines={1}>{item.name}</Text>
-              <Text style={styles.sub}>{item.rows.length} songs</Text>
+              {!!item.sub && <Text style={styles.sub} numberOfLines={1}>{item.sub}</Text>}
             </Pressable>
           )}
         />
@@ -108,13 +118,43 @@ export function Home({ views, thumbOf, onPlay, onOpen, onRecap }: {
         </Pressable>
       )}
       {songs('Recently played', recent)}
-      {lists('Your playlists', playlists)}
+      {cards('Your playlists', playlists.map(list))}
+      {songs('Saved songs', savedSongs)}
+      {cards('Saved albums', saved.albums.map((a) => ({ key: `${a.id}`, name: a.name, sub: a.by.name, cover: a.cover, mine: true, open: () => onSaved({ album: a }) })))}
+      {cards('Saved artists', saved.artists.map((a) => ({ key: `${a.id}`, name: a.name, sub: '', cover: a.cover, mine: true, open: () => onSaved({ artist: a }) })))}
       {songs('Most played', most)}
-      {lists('Folders', folders)}
+      {cards('Folders', folders.map(list))}
       {recent.length === 0 && playlists.length === 0 && (
         <Text style={styles.empty}>Songs you play show up here.{'\n\n'}Find music in Search, or open your Library.</Text>
       )}
+      <Rate />
     </ScrollView>
+  );
+}
+
+const REPO = 'https://github.com/Giosho/UniDown';
+
+/** Five stars; a tap opens the GitHub page, because only the person themselves can give the star there. */
+function Rate() {
+  const [stars, setStars] = useState(0);
+
+  function rate(n: number) {
+    setStars(n);
+    Linking.openURL(REPO).catch(() => Alert.alert('Could not open GitHub', REPO));
+  }
+
+  return (
+    <View style={styles.rate}>
+      <Text style={styles.name}>Do you like UniPlayer?</Text>
+      <View style={styles.stars}>
+        {[1, 2, 3, 4, 5].map((n) => (
+          <Pressable key={n} onPress={() => rate(n)} style={styles.star} accessibilityRole="button" accessibilityLabel={`${n} of 5 stars, opens GitHub`}>
+            <Text style={[styles.starText, n <= stars && styles.starOn]}>★</Text>
+          </Pressable>
+        ))}
+      </View>
+      <Text style={styles.sub}>Opens GitHub. Tap Star there to support the app.</Text>
+    </View>
   );
 }
 
@@ -133,6 +173,11 @@ const styles = StyleSheet.create({
   recapTitle: { color: '#fff', fontSize: 19, fontWeight: '800' },
   recapSub: { color: '#fff', fontSize: 14, opacity: 0.9 },
   empty: { color: C.muted, fontSize: 14, textAlign: 'center', padding: 32 },
+  rate: { alignItems: 'center', gap: 4, paddingHorizontal: 16, paddingVertical: 12 },
+  stars: { flexDirection: 'row' },
+  star: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+  starText: { color: C.muted, fontSize: 32 },
+  starOn: { color: C.accent },
   bar: { flexDirection: 'row', backgroundColor: C.bg, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.track },
   tab: { flex: 1, alignItems: 'center', gap: 2, paddingTop: 8, paddingBottom: 6 },
   tabText: { color: C.muted, fontSize: 11, fontWeight: '600' },

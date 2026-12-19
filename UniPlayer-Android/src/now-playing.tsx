@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { formatTime } from '@/library';
 import { lineAt, lyricsFor, type Lyrics } from '@/lyrics';
-import { Art, C } from '@/playlist-ui';
+import { Art, C, SaveMark } from '@/playlist-ui';
 
 /** What's playing, from the library, a search result or an album; the same controls for all. */
 export type Playing = {
@@ -29,7 +29,9 @@ export type Controls = {
   repeatLabel: string;
   repeatOn: boolean;
   onRepeat: () => void;
-  onArtist: (name: string) => void;
+  onArtist: () => void;
+  saved: boolean; // the song is in Saved songs
+  onSave: () => void;
   sleepLabel: string; // "Sleep" when off
   onSleep: () => void;
   onQueue: () => void;
@@ -170,9 +172,12 @@ export function NowPlaying({
       </View>
 
       <View style={styles.info}>
-        <Text style={styles.bigTitle} numberOfLines={2}>{p.title}</Text>
+        <View style={styles.titleRow}>
+          <Text style={[styles.bigTitle, styles.grow]} numberOfLines={2}>{p.title}</Text>
+          <SaveMark title={p.title} on={c.saved} onPress={c.onSave} />
+        </View>
         {p.artist ? (
-          <Pressable onPress={() => c.onArtist(p.artist)} hitSlop={6} accessibilityRole="link" accessibilityLabel={`Show albums by ${p.artist}`}>
+          <Pressable onPress={c.onArtist} hitSlop={6} accessibilityRole="link" accessibilityLabel={`Show albums by ${p.artist}`}>
             <Text style={styles.artist} numberOfLines={1}>{p.artist}  ›</Text>
           </Pressable>
         ) : null}
@@ -245,6 +250,7 @@ const styles = StyleSheet.create({
   bigVideo: { width: '100%', aspectRatio: 16 / 9, borderRadius: 12, backgroundColor: '#000' },
   bigArt: { width: 280, height: 280, borderRadius: 16 },
   info: { paddingHorizontal: 24, gap: 4, marginBottom: 16 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   bigTitle: { color: C.text, fontSize: 22, fontWeight: '700' },
   artist: { color: C.accent, fontSize: 16, fontWeight: '600' },
   seekBig: { paddingVertical: 14, justifyContent: 'center' },

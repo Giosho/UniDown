@@ -26,6 +26,7 @@ const found = new Map<string, Result>();
 
 /** The YouTube video for an album song; one search per song, shared by a tap and the look-ahead. */
 export function findVideo(t: Track): Promise<Result | undefined> {
+  if (t.video) return Promise.resolve(t.video);
   const key = `${t.artist}|${t.title}`;
   let p = lookups.get(key);
   if (!p) {
@@ -43,7 +44,7 @@ export function findVideo(t: Track): Promise<Result | undefined> {
 
 /** The YouTube result behind an item, if known yet. */
 export function resultOf(i: Item): Result | undefined {
-  return i.kind === 'online' ? i.r : i.kind === 'track' ? found.get(`${i.t.artist}|${i.t.title}`) : undefined;
+  return i.kind === 'online' ? i.r : i.kind === 'track' ? (i.t.video ?? found.get(`${i.t.artist}|${i.t.title}`)) : undefined;
 }
 
 /** The file the app's own player can play right now, or undefined if it still has to be found or downloaded. */

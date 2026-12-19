@@ -12,11 +12,12 @@ const Ytdlp = requireNativeModule<{
   addStream(player: AudioPlaylist, url: string, headers: Record<string, string>): void;
   removeAt(player: AudioPlaylist, index: number): void;
   prepare(player: AudioPlaylist): void;
+  installApk(uri: string): void;
 }>('Ytdlp');
 
-export type Result = { id: string; url: string; title: string; artist: string; duration: number };
+export type Result = { id: string; url: string; title: string; artist: string; duration: number; channel?: string }; // channel: the account's id
 
-type Entry = { id?: string; url?: string; title?: string; channel?: string; uploader?: string; duration?: number };
+type Entry = { id?: string; url?: string; title?: string; channel?: string; channel_id?: string; uploader?: string; duration?: number };
 
 export function parseResults(json: string): Result[] {
   const entries: (Entry | null)[] = JSON.parse(json).entries ?? [];
@@ -28,6 +29,7 @@ export function parseResults(json: string): Result[] {
       title: e.title ?? e.id,
       artist: e.channel ?? e.uploader ?? '',
       duration: e.duration ?? 0,
+      channel: e.channel_id,
     }));
 }
 
@@ -56,43 +58,56 @@ async function searchOnce(query: string): Promise<Result[]> {
   return parseResults(await Ytdlp.search(query));
 }
 
-async function quickSearch(query: string): Promise<Result[]> {
-  const j = (await getJson('https://www.youtube.com/youtubei/v1/search?prettyPrint=false', {
+/** Asks YouTube's website for its data: "search", or "browse" for an account's or a playlist's page. */
+export const askYouTube = (what: 'search' | 'browse', ask: Record<string, string>): Promise<unknown> =>
+  getJson(`https://www.youtube.com/youtubei/v1/${what}?prettyPrint=false`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    // params: videos only (no channels, playlists or shorts shelves)
-    body: JSON.stringify({ context: { client: { clientName: 'WEB', clientVersion: '2.20250101.00.00', hl: 'en' } }, query, params: 'EgIQAQ==' }),
-  })) as { responseContext?: { visitorData?: string } };
+    body: JSON.stringify({ context: { client: { clientName: 'WEB', clientVersion: '2.20250101.00.00', hl: 'en' } }, ...ask }),
+  });
+
+async function quickSearch(query: string): Promise<Result[]> {
+  // params: videos only (no channels, playlists or shorts shelves)
+  const j = (await askYouTube('search', { query, params: 'EgIQAQ==' })) as { responseContext?: { visitorData?: string } };
   visitorData ||= j.responseContext?.visitorData ?? '';
   return parseQuick(j);
 }
 
-type Text = { simpleText?: string; runs?: { text: string }[] };
-type Video = { videoId?: string; title?: Text; ownerText?: Text; longBylineText?: Text; lengthText?: Text };
-const text = (t?: Text) => t?.simpleText ?? t?.runs?.map((r) => r.text).join('') ?? '';
-const seconds = (t: string) => t.split(':').reduce((a, p) => a * 60 + Number(p), 0) || 0;
+export type Text = { simpleText?: string; runs?: { text: string; navigationEndpoint?: { browseEndpoint?: { browseId?: string } } }[] };
+type Video = { videoId?: string; title?: Text; ownerText?: Text; longBylineText?: Text; shortBylineText?: Text; lengthText?: Text };
+export const text = (t?: Text) => t?.simpleText ?? t?.runs?.map((r) => r.text).join('') ?? '';
+export const seconds = (t: string) => t.split(':').reduce((a, p) => a * 60 + Number(p), 0) || 0;
 
-/** Every video in YouTube's search answer, wherever it sits in the page layout. */
-export function parseQuick(json: unknown): Result[] {
-  const found: Video[] = [];
+/** Everything called one of these names in YouTube's answer, wherever it sits in the page layout. */
+export function findAll<T>(json: unknown, ...names: string[]): T[] {
+  const found: T[] = [];
   const walk = (node: unknown) => {
     if (Array.isArray(node)) node.forEach(walk);
-    else if (node && typeof node === 'object') {
-      const o = node as Record<string, unknown>;
-      if (o.videoRenderer) found.push(o.videoRenderer as Video);
-      else Object.values(o).forEach(walk);
-    }
+    else if (node && typeof node === 'object')
+      for (const [name, value] of Object.entries(node)) {
+        if (names.includes(name)) found.push(value as T);
+        else walk(value);
+      }
   };
   walk(json);
-  return found
+  return found;
+}
+
+/** Every video in YouTube's answer to a search, or on a playlist's page. */
+export function parseQuick(json: unknown): Result[] {
+  return findAll<Video>(json, 'videoRenderer', 'playlistVideoRenderer')
     .filter((v) => v.videoId && v.lengthText) // no length: a live stream
-    .map((v) => ({
-      id: v.videoId!,
-      url: `https://www.youtube.com/watch?v=${v.videoId}`,
-      title: text(v.title),
-      artist: text(v.ownerText ?? v.longBylineText),
-      duration: seconds(text(v.lengthText)),
-    }));
+    .map((v) => {
+      const by = v.ownerText ?? v.longBylineText ?? v.shortBylineText;
+      return {
+        id: v.videoId!,
+        url: `https://www.youtube.com/watch?v=${v.videoId}`,
+        title: text(v.title),
+        artist: text(by),
+        duration: seconds(text(v.lengthText)),
+        channel: by?.runs?.[0]?.navigationEndpoint?.browseEndpoint?.browseId,
+      };
+    });
 }
 
 // Start yt-dlp as soon as the app opens instead of on the first search.
@@ -119,6 +134,8 @@ export function addSong(player: AudioPlaylist, s: Song) {
 }
 /** Takes song `index` out of the player. */
 export const removeAt = (player: AudioPlaylist, index: number) => Ytdlp.removeAt(player, index);
+/** Opens Android's installer on a downloaded update. */
+export const installApk = (uri: string) => Ytdlp.installApk(uri);
 /** Makes the player usable again after an error. */
 export const prepare = (player: AudioPlaylist) => Ytdlp.prepare(player);
 
@@ -197,7 +214,7 @@ export function save(r: Result) {
 
 if (__DEV__) {
   const r = parseResults('{"entries":[{"id":"a","title":"T","channel":"C","duration":61},null,{"title":"no id"}]}');
-  const q = parseQuick({ a: [{ videoRenderer: { videoId: 'x', title: { runs: [{ text: 'Song' }] }, ownerText: { runs: [{ text: 'Band' }] }, lengthText: { simpleText: '1:02:03' } } }, { videoRenderer: { videoId: 'live' } }] });
-  console.assert(q.length === 1 && q[0].title === 'Song' && q[0].artist === 'Band' && q[0].duration === 3723, 'parseQuick');
+  const q = parseQuick({ a: [{ videoRenderer: { videoId: 'x', title: { runs: [{ text: 'Song' }] }, ownerText: { runs: [{ text: 'Band', navigationEndpoint: { browseEndpoint: { browseId: 'UCb' } } }] }, lengthText: { simpleText: '1:02:03' } } }, { videoRenderer: { videoId: 'live' } }] });
+  console.assert(q.length === 1 && q[0].title === 'Song' && q[0].artist === 'Band' && q[0].duration === 3723 && q[0].channel === 'UCb', 'parseQuick');
   console.assert(r.length === 1 && r[0].url === 'https://www.youtube.com/watch?v=a' && r[0].artist === 'C', 'parseResults');
 }
