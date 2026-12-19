@@ -4,6 +4,10 @@ A free Windows app that saves audio and video from a link as MP3, MP4, WAV or M4
 
 Website: https://unidown.pages.dev
 
+[![Download UniDown for Windows](https://img.shields.io/badge/Download-UniDown_for_Windows-7C5CFF?style=for-the-badge)](https://github.com/Giosho/UniDown/releases/latest/download/UniDown-Setup.exe)
+[![Download UniPlayer for Windows](https://img.shields.io/badge/Download-UniPlayer_for_Windows-1A9E4B?style=for-the-badge)](https://github.com/Giosho/UniDown/releases/download/uniplayer-v0.3.3/UniPlayer-Setup.exe)
+[![Download UniPlayer for Android](https://img.shields.io/badge/Download-UniPlayer_for_Android-1A9E4B?style=for-the-badge)](https://github.com/Giosho/UniDown/releases/download/android-v0.14.6/UniPlayer-0.14.6.apk)
+
 ## Download
 
 Get **UniDown-Setup.exe** from the [latest release](https://github.com/Giosho/UniDown/releases/latest) or the website. Windows 10/11 (64-bit). For Linux, see below.
