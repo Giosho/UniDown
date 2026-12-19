@@ -14,7 +14,8 @@ export async function getJson(url: string, init?: RequestInit) {
     for (let wait = 500; ; wait *= 2) {
       let r: Response;
       try {
-        r = await fetch(url, { ...init, signal: stop.signal });
+        // No cookies: Android keeps them for good, so YouTube would see the same visitor even after it refused that one.
+        r = await fetch(url, { credentials: 'omit', ...init, signal: stop.signal });
         if (r.ok) return await r.json();
       } catch {
         if (stop.signal.aborted || wait > 2000) throw new Offline(url);

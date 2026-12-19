@@ -105,10 +105,12 @@ const ready = new Map<string, Song>();
 export const isReady = (id: string) => ready.has(id);
 /** The downloaded song, or undefined while it isn't. */
 export const readySong = (id: string) => ready.get(id);
-/** Drops every link, so songs get a new one: they expire after a few hours and stop working on another network. */
+/** Drops every link, so songs get a new one: they expire after a few hours and stop working on another network.
+ *  The anonymous id goes too: YouTube can stop accepting one, and new links made with it are refused as well. */
 export function forgetLinks() {
   fetching.clear();
   ready.clear();
+  visitorData = '';
 }
 /** Adds a song to the player; online ones through our own native code, which can reconnect and jump (StreamSource.kt). */
 export function addSong(player: AudioPlaylist, s: Song) {
@@ -135,8 +137,18 @@ const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 
 let visitorData = '';
 type Fmt = { url?: string; signatureCipher?: string; mimeType?: string; bitrate?: number };
 
-/** The stream, or why the player API couldn't give one. */
-async function playerInfo(id: string): Promise<{ url: string; headers: Record<string, string> } | string> {
+type Stream = { url: string; headers: Record<string, string> };
+
+/** The stream, or why the player API couldn't give one. Asked again as a new visitor if YouTube refuses this one. */
+async function playerInfo(id: string): Promise<Stream | string> {
+  const usedBefore = visitorData !== '';
+  const info = await askPlayer(id);
+  if (typeof info !== 'string' || !usedBefore) return info;
+  visitorData = '';
+  return askPlayer(id);
+}
+
+async function askPlayer(id: string): Promise<Stream | string> {
   try {
     if (!visitorData) await quickSearch(id); // nothing searched yet (a song from Home or a playlist): gets the id
     const j = (await getJson('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {

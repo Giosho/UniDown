@@ -2,7 +2,7 @@
   "expo": {
     "name": "UniPlayer",
     "slug": "uniplayer",
-    "version": "0.14.6",
+    "version": "0.14.7",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "uniplayer",
@@ -16,7 +16,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.giosho.uniplayer",
-      "versionCode": 20,
+      "versionCode": 21,
       "permissions": [
         "android.permission.RECORD_AUDIO",
         "android.permission.MODIFY_AUDIO_SETTINGS",
