@@ -1,33 +1,49 @@
 // An artist's albums and their songs, from Apple's free iTunes catalog (official releases). Same as the PC app.
+import { getJson } from '@/net';
 import type { Result } from '@/online';
 
+export type Artist = { id: number; name: string; about: string; cover: string };
 export type Album = { id: number; name: string; year: string; cover: string };
 export type Track = { number: number; title: string; artist: string; duration: number };
 
 const API = 'https://itunes.apple.com';
 const simple = (s = '') => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+export const sameName = (a: string, b: string) => simple(a) === simple(b);
 
-async function get(url: string) {
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(`The music catalog answered ${r.status}.`);
-  return r.json();
+/** The artists with a name like this, those called exactly that first, with a genre and an album to tell them apart. */
+export async function artistsLike(name: string): Promise<Artist[]> {
+  const found = await getJson(`${API}/search?media=music&entity=musicArtist&limit=10&term=${encodeURIComponent(name)}`);
+  const ids = (found.results ?? []).map((a: Row) => a.artistId).join();
+  const list = ids ? parseArtists(await getJson(`${API}/lookup?entity=album&limit=1&id=${ids}`), name) : [];
+  if (!list.length) throw new Error(`No artist called "${name}" was found.`);
+  return list;
 }
 
-/** The artist's name as the catalog spells it, and their albums, newest first. */
-export async function albumsOf(name: string): Promise<{ artist: string; albums: Album[] }> {
-  const found = await get(`${API}/search?media=music&entity=musicArtist&limit=5&term=${encodeURIComponent(name)}`);
-  const artists: { artistName: string; artistId: number }[] = found.results ?? [];
-  if (!artists.length) throw new Error(`No artist called "${name}" was found.`);
-  // Prefer the exact name: "Deicide" over a band whose name only contains it.
-  const artist = artists.find((a) => simple(a.artistName) === simple(name)) ?? artists[0];
-  return { artist: artist.artistName, albums: parseAlbums(await get(`${API}/lookup?entity=album&limit=200&id=${artist.artistId}`)) };
+/** An artist's albums, newest first. */
+export async function albumsOf(artistId: number): Promise<Album[]> {
+  return parseAlbums(await getJson(`${API}/lookup?entity=album&limit=200&id=${artistId}`));
 }
 
 export async function tracksOf(albumId: number): Promise<Track[]> {
-  return parseTracks(await get(`${API}/lookup?entity=song&limit=200&id=${albumId}`));
+  return parseTracks(await getJson(`${API}/lookup?entity=song&limit=200&id=${albumId}`));
 }
 
 type Row = Record<string, string | number | undefined>;
+
+/** Each artist's row is followed by an album of theirs; artists without one have nothing to open, so they are left out. */
+export function parseArtists(json: { results?: Row[] }, name: string): Artist[] {
+  const list: Artist[] = [];
+  for (const r of json.results ?? []) {
+    const a = list[list.length - 1];
+    if (r.wrapperType === 'artist') list.push({ id: Number(r.artistId), name: String(r.artistName ?? ''), about: String(r.primaryGenreName ?? ''), cover: '' });
+    else if (a && r.wrapperType === 'collection') {
+      const [album] = parseAlbums({ results: [r] });
+      a.cover = album.cover;
+      a.about = [a.about, `${album.name} (${album.year})`].filter(Boolean).join(' · ');
+    }
+  }
+  return list.filter((a) => a.cover).sort((a, b) => Number(sameName(b.name, name)) - Number(sameName(a.name, name)));
+}
 
 export function parseAlbums(json: { results?: Row[] }): Album[] {
   const seen = new Set<string>();
@@ -93,6 +109,10 @@ if (__DEV__) {
     ],
   });
   console.assert(albums.length === 2 && albums[0].name === 'New' && albums[1].cover === 'a/300x300bb.jpg', 'parseAlbums');
+  const band = (artistId: number, artistName: string) => ({ wrapperType: 'artist', artistId, artistName, primaryGenreName: 'Metal' });
+  const record = { wrapperType: 'collection', collectionName: 'Kite', releaseDate: '1994-08-08', artworkUrl100: 'k/100x100bb.jpg' };
+  const bands = parseArtists({ results: [band(1, 'Acid Baths'), record, band(2, 'Acid Bath'), record, band(3, 'Acid Bath')] }, 'acid bath');
+  console.assert(bands.map((b) => b.id).join() === '2,1' && bands[0].about === 'Metal · Kite (1994)', 'parseArtists');
   const tracks = parseTracks({
     results: [
       { wrapperType: 'track', trackNumber: 2, discNumber: 1, trackName: 'B', trackTimeMillis: 61000 },

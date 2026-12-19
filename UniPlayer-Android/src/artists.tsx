@@ -1,8 +1,8 @@
 import { Image } from 'expo-image';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, BackHandler, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { albumsOf, tracksOf, type Album, type Track } from '@/discography';
+import { albumsOf, artistsLike, sameName, tracksOf, type Album, type Artist, type Track } from '@/discography';
 import { formatTime } from '@/library';
 import { Art, C } from '@/playlist-ui';
 
@@ -15,10 +15,11 @@ type View_ =
 
 /** The Artists tab: find an artist, see their albums, open one and play its songs. */
 export function Artists({
-  suggestions, request, status, playing, onPlay, onMore, onSaveAll,
+  suggestions, request, onRequested, status, playing, onPlay, onMore, onSaveAll,
 }: {
   suggestions: string[]; // artists found in your songs
   request: { name: string; n: number } | null; // "open this artist", from a tap elsewhere
+  onRequested: () => void; // it was taken up, so coming back here later doesn't open it again
   status: Record<string, string>; // per track, e.g. "Finding…"
   playing: string | null; // trackKey of the song playing now
   onPlay: (tracks: Track[], index: number) => void;
@@ -27,50 +28,68 @@ export function Artists({
 }) {
   const [query, setQuery] = useState('');
   const [view, setView] = useState<View_>({ kind: 'home' });
+  const [matches, setMatches] = useState<Artist[] | null>(null); // the artists found, to pick one from
   const [loading, setLoading] = useState('');
   const [error, setError] = useState('');
 
-  async function openArtist(name: string) {
-    if (!name.trim()) return;
+  const latest = useRef(0);
+  /** Shows "what" while a lookup runs, then its result or error; nothing if another one was started meanwhile. */
+  async function look<T>(what: string, work: Promise<T>, show: (found: T) => void) {
+    const n = ++latest.current;
     setError('');
-    setLoading(`Looking up ${name}…`);
+    setLoading(what);
     try {
-      const { artist, albums } = await albumsOf(name.trim());
-      setView({ kind: 'artist', artist, albums });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
+      const found = await work;
+      if (n !== latest.current) return;
       setLoading('');
+      show(found);
+    } catch (e) {
+      if (n !== latest.current) return;
+      setLoading('');
+      setError(e instanceof Error ? e.message : String(e));
     }
   }
 
-  async function openAlbum(album: Album) {
+  /** Lists the artists with this name to pick from. `direct` (a tap on a name) opens it if only one is called that. */
+  function findArtist(name: string, direct: boolean) {
+    if (!name.trim()) return;
+    look(`Looking up ${name}…`, artistsLike(name.trim()), (found) => {
+      const same = found.filter((a) => sameName(a.name, name));
+      if (direct && same.length === 1) return openArtist(same[0]);
+      setMatches(found);
+      setView({ kind: 'home' });
+    });
+  }
+
+  function openArtist(a: Artist) {
+    look(`Opening ${a.name}…`, albumsOf(a.id), (albums) => setView({ kind: 'artist', artist: a.name, albums }));
+  }
+
+  function openAlbum(album: Album) {
     if (view.kind === 'home') return;
-    setError('');
-    setLoading(`Opening ${album.name}…`);
-    try {
-      setView({ kind: 'album', artist: view.artist, albums: view.albums, album, tracks: await tracksOf(album.id) });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setLoading('');
-    }
+    look(`Opening ${album.name}…`, tracksOf(album.id), (tracks) =>
+      setView({ kind: 'album', artist: view.artist, albums: view.albums, album, tracks }),
+    );
   }
 
   function back() {
     if (view.kind === 'album') setView({ kind: 'artist', artist: view.artist, albums: view.albums });
-    else setView({ kind: 'home' });
+    else if (view.kind === 'artist') setView({ kind: 'home' });
+    else setMatches(null);
   }
 
   // A tap on an artist's name elsewhere opens them here.
   useEffect(() => {
+    if (!request) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the tap happened outside this screen; this answers it
-    if (request) openArtist(request.name);
+    findArtist(request.name, true);
+    onRequested();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new tap looks one up
   }, [request]);
 
   // The phone's back gesture goes back a page here before it leaves the app.
   useEffect(() => {
-    if (view.kind === 'home') return;
+    if (view.kind === 'home' && !matches) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       back();
       return true;
@@ -93,30 +112,49 @@ export function Artists({
             style={styles.input}
             value={query}
             onChangeText={setQuery}
-            onSubmitEditing={() => openArtist(query)}
+            onFocus={() => setQuery('')} // opening the bar starts a new search
+            onSubmitEditing={() => findArtist(query, false)}
             placeholder="Find an artist, e.g. Deicide"
             placeholderTextColor={C.muted}
             returnKeyType="search"
           />
         </View>
         {status_}
-        <FlatList
-          data={suggestions}
-          keyExtractor={(a) => a}
-          ListHeaderComponent={suggestions.length ? <Text style={styles.section}>FROM YOUR MUSIC</Text> : undefined}
-          ListEmptyComponent={
-            <Text style={[styles.muted, styles.empty]}>
-              Type an artist above to see their albums.{'\n\n'}You can also tap an artist&apos;s name in search results.
-            </Text>
-          }
-          renderItem={({ item }) => (
-            <Pressable onPress={() => openArtist(item)} style={styles.row}>
-              <Art name={item} mine size={44} />
-              <Text style={styles.text} numberOfLines={1}>{item}</Text>
-              <Text style={styles.chevron}>›</Text>
-            </Pressable>
-          )}
-        />
+        {matches ? (
+          <FlatList
+            data={matches}
+            keyExtractor={(a) => String(a.id)}
+            ListHeaderComponent={<Text style={styles.section}>WHICH ONE?</Text>}
+            renderItem={({ item }) => (
+              <Pressable onPress={() => openArtist(item)} style={styles.row}>
+                <Art name={item.name} cover={item.cover} mine size={52} />
+                <View style={styles.grow}>
+                  <Text style={styles.text} numberOfLines={1}>{item.name}</Text>
+                  <Text style={styles.muted} numberOfLines={1}>{item.about}</Text>
+                </View>
+                <Text style={styles.chevron}>›</Text>
+              </Pressable>
+            )}
+          />
+        ) : (
+          <FlatList
+            data={suggestions}
+            keyExtractor={(a) => a}
+            ListHeaderComponent={suggestions.length ? <Text style={styles.section}>FROM YOUR MUSIC</Text> : undefined}
+            ListEmptyComponent={
+              <Text style={[styles.muted, styles.empty]}>
+                Type an artist above to see their albums.{'\n\n'}You can also tap an artist&apos;s name in search results.
+              </Text>
+            }
+            renderItem={({ item }) => (
+              <Pressable onPress={() => findArtist(item, true)} style={styles.row}>
+                <Art name={item} mine size={44} />
+                <Text style={styles.text} numberOfLines={1}>{item}</Text>
+                <Text style={styles.chevron}>›</Text>
+              </Pressable>
+            )}
+          />
+        )}
       </View>
     );
   }

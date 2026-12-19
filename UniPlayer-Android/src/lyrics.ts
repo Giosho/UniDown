@@ -1,3 +1,5 @@
+import { getJson } from '@/net';
+
 /** Lyrics from LRCLIB (free, no key), timed line by line when it has them. */
 export type Line = { time: number; text: string };
 export type Lyrics = { lines: Line[]; synced: boolean };
@@ -18,10 +20,8 @@ export function lyricsFor(artist: string, title: string, duration: number): Prom
 
 async function fetchLyrics(artist: string, song: string, duration: number): Promise<Lyrics | null> {
   const q = new URLSearchParams(artist ? { track_name: song, artist_name: artist } : { q: song });
-  const r = await fetch(`https://lrclib.net/api/search?${q}`);
-  if (!r.ok) throw new Error(`Lyrics site answered ${r.status}`);
   type Hit = { duration?: number; syncedLyrics?: string | null; plainLyrics?: string | null };
-  const hits: Hit[] = await r.json();
+  const hits: Hit[] = await getJson(`https://lrclib.net/api/search?${q}`);
   // The closest length first, so a live or extended version doesn't win.
   const close = (h: Hit) => Math.abs((h.duration ?? 0) - duration);
   const best = hits.filter((h) => h.syncedLyrics).sort((a, b) => close(a) - close(b))[0] ?? hits.find((h) => h.plainLyrics);

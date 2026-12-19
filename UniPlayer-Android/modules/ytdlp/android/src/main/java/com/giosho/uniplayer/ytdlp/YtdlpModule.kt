@@ -3,11 +3,17 @@ package com.giosho.uniplayer.ytdlp
 import android.content.Context
 import android.media.MediaScannerConnection
 import android.os.Environment
+import androidx.media3.exoplayer.ExoPlayer
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import expo.modules.kotlin.sharedobjects.SharedRef
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.locks.ReentrantReadWriteLock
@@ -20,17 +26,36 @@ class YtdlpModule : Module() {
     get() = appContext.reactContext ?: throw IllegalStateException("UniPlayer is not ready yet")
   private val cacheDir get() = File(context.cacheDir, "online")
   private var ready = false
+  // yt-dlp takes seconds to minutes. On Expo's own queue, which all modules share, that held up every search and
+  // download in the app, so it gets its own; still one at a time, because two at once slow the phone down.
+  private val ytdlpQueue = CoroutineScope(Dispatchers.IO.limitedParallelism(1) + SupervisorJob())
   private val updating = ReentrantReadWriteLock() // yt-dlp must not run while its files are replaced
 
   override fun definition() = ModuleDefinition {
     Name("Ytdlp")
 
+    // expo-audio's playlist has no call for these three; they work on the same player, on the main thread like its own.
+    // Adds a YouTube link (see StreamSource.kt).
+    Function("addStream") { player: SharedRef<ExoPlayer>, url: String, headers: Map<String, String> ->
+      onMain { player.ref.addMediaSource(streamSource(context, url, headers)) }
+    }
+
+    // The playlist's own remove() fails on a song added with addStream.
+    Function("removeAt") { player: SharedRef<ExoPlayer>, index: Int ->
+      onMain { player.ref.removeMediaItem(index) }
+    }
+
+    // After an error the player ignores play() until it is prepared again. Does nothing while the player is fine.
+    Function("prepare") { player: SharedRef<ExoPlayer> ->
+      onMain { player.ref.prepare() }
+    }
+
     // Called when the app opens, so the first search does not wait for yt-dlp to unpack.
-    AsyncFunction("warmUp") { init() }
+    AsyncFunction("warmUp") { init() }.runOnQueue(ytdlpQueue)
 
     AsyncFunction("search") { query: String ->
       run(YoutubeDLRequest("ytsearch10:$query").addOption("--flat-playlist").addOption("-J").addOption("--no-warnings"))
-    }
+    }.runOnQueue(ytdlpQueue)
 
     // Returns the direct audio URL and the headers to fetch it with, without downloading, so a song can
     // stream and start at once (like the desktop app). The app plays it through its own player, which holds
@@ -49,7 +74,7 @@ class YtdlpModule : Module() {
         .put("url", fmt.getString("url"))
         .put("headers", fmt.optJSONObject("http_headers") ?: info.optJSONObject("http_headers") ?: JSONObject())
         .toString()
-    }
+    }.runOnQueue(ytdlpQueue)
 
     // Downloads the audio to a cache and returns the file path (used by save; kept as a fallback for streaming).
     AsyncFunction("play") { url: String, id: String ->
@@ -66,7 +91,7 @@ class YtdlpModule : Module() {
           .addOption("-o", File(cacheDir, "%(id)s.%(ext)s").path)
       )
       findCached(id)?.path ?: throw IllegalStateException("yt-dlp did not save the song")
-    }
+    }.runOnQueue(ytdlpQueue)
 
     // Saves an MP3 in Download/UniPlayer, which then shows up as the "UniPlayer" folder in the library.
     AsyncFunction("save") { url: String ->
@@ -82,8 +107,10 @@ class YtdlpModule : Module() {
       ).trim().lines().last()
       MediaScannerConnection.scanFile(context, arrayOf(path), null, null)
       path
-    }
+    }.runOnQueue(ytdlpQueue)
   }
+
+  private fun onMain(block: () -> Unit) = runBlocking(appContext.mainQueue.coroutineContext) { block() }
 
   @Synchronized
   private fun init() {

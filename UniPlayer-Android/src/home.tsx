@@ -3,6 +3,7 @@ import { SymbolView } from 'expo-symbols';
 import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { minutesIn } from '@/listening';
 import { Art, C } from '@/playlist-ui';
 import { itemTitle, type Item } from '@/queue';
 
@@ -40,16 +41,19 @@ export function TabBar({ section, onChange }: { section: Section; onChange: (s: 
 export type Shelf = { key: string; name: string; kind: 'FOLDER' | 'PLAYLIST' | 'HISTORY'; rows: Item[]; cover?: string; mine?: unknown };
 
 /** The Home tab: what you played lately and your playlists, as rows of cards (like a streaming app's home). */
-export function Home({ views, thumbOf, onPlay, onOpen }: {
+export function Home({ views, thumbOf, onPlay, onOpen, onRecap }: {
   views: Shelf[];
   thumbOf: (i: Item) => string | undefined;
   onPlay: (rows: Item[], i: number) => void;
   onOpen: (key: string) => void;
+  onRecap: () => void;
 }) {
   const recent = views.find((v) => v.key === 'history:Recently played')?.rows ?? [];
   const most = views.find((v) => v.key === 'history:Most played')?.rows ?? [];
   const playlists = views.filter((v) => v.kind === 'PLAYLIST');
   const folders = views.filter((v) => v.kind === 'FOLDER');
+  const year = String(new Date().getFullYear());
+  const minutes = minutesIn(year);
 
   const songs = (title: string, rows: Item[]) =>
     rows.length > 0 && (
@@ -97,6 +101,12 @@ export function Home({ views, thumbOf, onPlay, onOpen }: {
 
   return (
     <ScrollView contentContainerStyle={styles.page}>
+      {minutes > 0 && (
+        <Pressable onPress={onRecap} style={styles.recap} accessibilityRole="button" accessibilityLabel={`Your ${year} in music`}>
+          <Text style={styles.recapTitle}>Your {year} in music</Text>
+          <Text style={styles.recapSub}>{minutes.toLocaleString('en-US')} minutes so far · See your recap ›</Text>
+        </Pressable>
+      )}
       {songs('Recently played', recent)}
       {lists('Your playlists', playlists)}
       {songs('Most played', most)}
@@ -119,6 +129,9 @@ const styles = StyleSheet.create({
   art: { width: ART, height: ART, borderRadius: 8, backgroundColor: C.surface },
   name: { color: C.text, fontSize: 13, fontWeight: '600' },
   sub: { color: C.muted, fontSize: 12 },
+  recap: { backgroundColor: C.accent, borderRadius: 12, marginHorizontal: 16, marginBottom: 22, padding: 16, gap: 4 },
+  recapTitle: { color: '#fff', fontSize: 19, fontWeight: '800' },
+  recapSub: { color: '#fff', fontSize: 14, opacity: 0.9 },
   empty: { color: C.muted, fontSize: 14, textAlign: 'center', padding: 32 },
   bar: { flexDirection: 'row', backgroundColor: C.bg, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.track },
   tab: { flex: 1, alignItems: 'center', gap: 2, paddingTop: 8, paddingBottom: 6 },

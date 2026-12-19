@@ -7,15 +7,17 @@ import { Image } from 'expo-image';
 
 import { formatTime, loadLibrary, makeQueue, shuffleAll, type Playlist, type Song } from '@/library';
 import { Home, TabBar } from '@/home';
-import { save, search, toSong, type Result } from '@/online';
+import { addSong, forgetLinks, prepare, removeAt, save, search, toSong, type Result } from '@/online';
 import { Artists, trackKey } from '@/artists';
 import { artistsIn, cleanArtist, type Track } from '@/discography';
 import { AddSheet, Art, PlaylistSheet, QueueSheet } from '@/playlist-ui';
 import { dropCover, keepCover, loadMine, saveMine, summary, type MyPlaylist } from '@/playlists';
 import { MiniBar, NowPlaying, type Controls, type Playing } from '@/now-playing';
 import { YouTubeEngine, yt, type WebHandle, type YouTubeStatus } from '@/youtube-player';
-import { findVideo, insertAfter, itemArtist, itemDuration, itemKey, itemTitle, playable, resultOf, runAround, type Item } from '@/queue';
+import { afterFailure, findVideo, insertAfter, itemArtist, itemDuration, itemKey, itemTitle, playable, resultOf, runAround, type Item } from '@/queue';
 import { loadHistory, most, played, recent } from '@/history';
+import { listen } from '@/listening';
+import { Recap } from '@/recap';
 
 const C = { bg: '#16161C', surface: '#20202A', hover: '#2B2B38', text: '#F2F2F7', muted: '#9A9AAE', accent: '#7C5CFF', track: '#33333F' };
 const REPEAT: AudioPlaylistLoopMode[] = ['none', 'all', 'single'];
@@ -116,11 +118,23 @@ export default function Library() {
 
   /** Lines up `list` and plays item `i`. */
   function playItems(list: Item[], i: number) {
+    misses.current = 0;
+    retried.current = '';
+    picked.current = itemKey(list[i]);
     setItems(list);
     goTo(list, i);
   }
+  const picked = useRef(''); // the song you tapped: if it won't play you are told, not sent to another one
+  const resumeAt = useRef(0); // where the next song to start goes on from, after it broke off
 
-  async function goTo(list: Item[], i: number) {
+  // Songs in a row that wouldn't play; back to 0 once one does. Skipping stops at 5, so being offline doesn't run
+  // through the whole queue.
+  const misses = useRef(0);
+  const maySkip = (list: Item[], i: number) => i + 1 < list.length && ++misses.current < 5;
+
+  /** Plays item `i`, from `at` seconds. With `skip` (the queue moving on by itself) a song that can't be had is passed over. */
+  async function goTo(list: Item[], i: number, skip = false, at = 0) {
+    resumeAt.current = at;
     const item = list[i];
     const key = itemKey(item);
     wanted.current = key;
@@ -141,9 +155,13 @@ export default function Library() {
       } catch (e) {
         setTrackStatus((s) => ({ ...s, [tk]: e instanceof Error ? e.message : 'Failed' }));
       }
-      if (!r || wanted.current !== key) return; // not found, or another song was picked meanwhile
+      if (wanted.current !== key) return; // another song was picked meanwhile
+      if (!r) {
+        if (skip && maySkip(list, i)) goTo(list, i + 1, true);
+        return;
+      }
     }
-    if (r) playOnline(r, list, i, key);
+    if (r) playOnline(r, list, i, key, skip);
   }
 
   /** Puts the downloaded run around item `i` into the app's own player and starts `i`. */
@@ -153,8 +171,10 @@ export default function Library() {
     setYoutube(null);
     setBase(start);
     player.clear();
-    for (const s of songs) player.add({ uri: s.uri, headers: s.headers });
+    for (const s of songs) addSong(player, s);
     player.skipTo(i - start);
+    if (resumeAt.current) player.seekTo(resumeAt.current);
+    prepare(player); // after an error it would stay silent
     player.play();
     player.setActiveForLockScreen(
       true,
@@ -164,16 +184,57 @@ export default function Library() {
     setQueue(songs);
   }
 
-  function playOnline(r: Result, list: Item[], i: number, key: string) {
+  function playOnline(r: Result, list: Item[], i: number, key: string, skip: boolean) {
     // Get the stream's link (a few tenths of a second, see online.ts), then play it through the app's own
     // player: YouTube's in-page player stops when the screen locks, the app's player holds a media session.
     // shortcut: the YouTube in-page player (youtube-player.tsx, the `youtube`/`ytStatus` paths) is now unused —
     // remove it if instant online playback is dropped for good.
     return withBusy(r, 'Loading…', async () => {
-      await toSong(r);
+      try {
+        await toSong(r);
+      } catch (e) {
+        if (!skip || wanted.current !== key || !maySkip(list, i)) throw e;
+        return void goTo(list, i + 1, true);
+      }
       if (wanted.current === key) startRun(list, i);
     });
   }
+
+  // Playback failed, usually a link that expired or stopped working on another network: get new links and go on.
+  // The error is in one status only, followed at once by others, so it is caught here and not from `status`.
+  const [failure, setFailure] = useState<{ at: number; left: number; why: string } | null>(null);
+  const retried = useRef(''); // the song that got a new link last
+  useEffect(() => {
+    const sub = player.addListener('playlistStatusUpdate', (s) => {
+      const error = (s as { error?: { message?: string; code?: number } }).error;
+      if (error)
+        setFailure({
+          at: s.currentTime,
+          left: s.duration ? s.duration - s.currentTime : Infinity, // no duration: it never got to load
+          // 2001 and 2002 are the player's codes for a lost and a too slow connection.
+          why: error.code === 2001 || error.code === 2002 ? 'The connection was lost. Check your internet and try again.' : `${error.message} (${error.code})`,
+        });
+      else if (s.playing && s.currentTime > 1) {
+        misses.current = 0;
+        picked.current = ''; // it plays; if it breaks off later, the queue just goes on
+      }
+    });
+    return () => sub.remove();
+  }, []);
+  useEffect(() => {
+    if (!failure || !native) return;
+    const { at, left, why } = failure;
+    const k = afterFailure(items.length, index, left, repeat, (n) => itemKey(items[n]) === retried.current);
+    forgetLinks();
+    if (k !== index && left >= 10) { // this song failed twice (with less left, it is the next one that broke)
+      if (nowKey === picked.current) return Alert.alert(`Could not play "${nowItem ? itemTitle(nowItem) : ''}"`, why);
+      ToastAndroid.show(`Skipped a song: ${why}`, ToastAndroid.LONG);
+    }
+    if (k >= items.length || ++misses.current >= 5) return;
+    retried.current = itemKey(items[k]);
+    goTo(items, k, true, k === index ? at : 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [failure]);
 
   // Get the next item found and downloaded while this one plays, so it follows on at once.
   useEffect(() => {
@@ -196,14 +257,14 @@ export default function Library() {
       extra.push(s);
     }
     if (!extra.length) return;
-    for (const s of extra) player.add({ uri: s.uri, headers: s.headers });
+    for (const s of extra) addSong(player, s);
     setQueue([...queue, ...extra]);
   }, [tick, items, base, queue, native]);
 
   /** Changes what comes after the song playing now; the player's run is cut after it and grows back. */
   function setUpcoming(next: Item[]) {
     if (native) {
-      for (let k = player.trackCount - 1; k > status.currentIndex; k--) player.remove(k);
+      for (let k = player.trackCount - 1; k > status.currentIndex; k--) removeAt(player, k);
       setQueue(queue.slice(0, status.currentIndex + 1));
     }
     setItems(next);
@@ -229,13 +290,14 @@ export default function Library() {
     const thisSearch = ++searchCount.current;
     try {
       const found = await search(query.trim());
+      if (thisSearch !== searchCount.current) return; // you searched for something else meanwhile
       setResults(found);
       // The likeliest taps, downloaded one at a time (never at once, which slows the phone) so they start instantly.
       preload(found.slice(0, 3), thisSearch);
     } catch (e) {
-      Alert.alert('Search failed', String(e));
+      if (thisSearch === searchCount.current) Alert.alert('Search failed', String(e));
     } finally {
-      setSearching(false);
+      if (thisSearch === searchCount.current) setSearching(false);
     }
   }
 
@@ -397,9 +459,11 @@ export default function Library() {
 
   function next() {
     const k = index + 1;
-    if (native && k < base + queue.length) player.next();
-    else if (k < items.length) goTo(items, k);
-    else if (repeat === 'all' && items.length) goTo(items, 0);
+    if (native && k < base + queue.length) {
+      player.next();
+      prepare(player); // in case the last song failed
+    } else if (k < items.length) goTo(items, k, true);
+    else if (repeat === 'all' && items.length) goTo(items, 0, true);
     else pauseAll(); // the end of the queue
   }
 
@@ -424,7 +488,10 @@ export default function Library() {
       else yt.play(web);
       setYtStatus((s) => ({ ...s, playing: !s.playing }));
     } else if (status.playing) player.pause();
-    else player.play();
+    else {
+      prepare(player); // in case the song failed
+      player.play();
+    }
   }
 
   function youtubeEnded() {
@@ -524,6 +591,20 @@ export default function Library() {
         }
       : null;
 
+  // Listening time for the yearly recap: counted as the song moves on, which also works with the screen off.
+  const heard = useRef({ key: '', t: 0, when: 0 });
+  useEffect(() => {
+    const h = heard.current;
+    const step = time - h.t;
+    const clock = (Date.now() - h.when) / 1000;
+    heard.current = { key: nowKey, t: time, when: Date.now() };
+    // A new song, a pause or a jump (the song moved on faster than the clock) isn't listening.
+    if (h.key === nowKey && nowItem && playingNow?.playing && step > 0 && step <= clock + 1)
+      listen({ key: nowKey, title: itemTitle(nowItem), artist: cleanArtist(itemArtist(nowItem)) }, step);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [time]);
+  const [recapOpen, setRecapOpen] = useState(false);
+
   const upNext = items.slice(index + 1);
   const controls: Controls = {
     toggle,
@@ -591,6 +672,7 @@ export default function Library() {
             style={styles.search}
             value={query}
             onChangeText={setQuery}
+            onFocus={() => setQuery('')} // opening the bar starts a new search
             onSubmitEditing={runSearch}
             placeholder="Search songs on YouTube"
             placeholderTextColor={C.muted}
@@ -616,6 +698,7 @@ export default function Library() {
           views={views}
           thumbOf={thumbOf}
           onPlay={playItems}
+          onRecap={() => setRecapOpen(true)}
           onOpen={(key) => {
             setSelected(key);
             setReorder(false);
@@ -626,6 +709,7 @@ export default function Library() {
         <Artists
           suggestions={artistsIn(playlists[0]?.songs.map((s) => s.title) ?? [])}
           request={artistRequest}
+          onRequested={() => setArtistRequest(null)}
           status={trackStatus}
           playing={nowItem?.kind === 'track' ? trackKey(nowItem.t) : null}
           onPlay={(tracks, i) => playItems(tracks.map((t) => ({ kind: 'track', t })), i)}
@@ -818,6 +902,7 @@ export default function Library() {
           onClose={() => setUpNextOpen(false)}
         />
       )}
+      {recapOpen && <Recap onClose={() => setRecapOpen(false)} />}
       {open && playingNow && (
         <NowPlaying
           p={playingNow}

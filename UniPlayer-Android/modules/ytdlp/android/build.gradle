@@ -14,4 +14,6 @@ dependencies {
   // yt-dlp with its own Python, and ffmpeg for MP3. GPL-3.0: https://github.com/yausername/youtubedl-android
   implementation 'io.github.junkfood02.youtubedl-android:library:0.18.1'
   implementation 'io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1'
+  // Android's player, for playing YouTube's links; expo-audio brings it into the app.
+  compileOnly 'androidx.media3:media3-exoplayer:1.9.1'
 }

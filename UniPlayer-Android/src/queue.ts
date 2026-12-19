@@ -72,7 +72,22 @@ export function insertAfter<T>(items: T[], at: number, add: T[], next: boolean):
   return next ? [...items.slice(0, at + 1), ...add, ...items.slice(at + 1)] : [...items, ...add];
 }
 
+/** What to play after a song failed with `left` seconds to go: the broken one again with a new link, or the one
+ *  after it if that was `tried` already; `count` when nothing is left. The player reports a broken next song while
+ *  the current one plays out, so near the end it is the next one that broke. */
+export function afterFailure(count: number, index: number, left: number, repeat: string, tried: (k: number) => boolean): number {
+  const wrap = (k: number) => (k === count && repeat === 'all' ? 0 : k);
+  const broken = wrap(left < 10 && repeat !== 'single' ? index + 1 : index);
+  return broken < count && tried(broken) ? wrap(broken + 1) : broken;
+}
+
 if (__DEV__) {
+  const no = () => false;
+  console.assert(afterFailure(3, 0, 2, 'none', no) === 1, 'near the end: the next song broke');
+  console.assert(afterFailure(3, 1, Infinity, 'none', no) === 1, 'at the start: this song broke');
+  console.assert(afterFailure(3, 1, Infinity, 'none', (k) => k === 1) === 2, 'a new link did not help: the next song');
+  console.assert(afterFailure(3, 2, 2, 'none', no) === 3 && afterFailure(3, 2, 2, 'all', no) === 0, 'the end of the queue');
+  console.assert(afterFailure(3, 1, 2, 'single', no) === 1, 'repeat one stays');
   const ok = (x: number) => (x === 3 ? undefined : { id: `${x}`, uri: '', title: '', duration: 0 });
   const r = runAround([0, 1, 2, 3, 4, 5], 1, ok);
   console.assert(r.start === 0 && r.songs.length === 3, 'runAround stops at an unready item');

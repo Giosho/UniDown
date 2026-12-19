@@ -1,12 +1,17 @@
 import { requireNativeModule } from 'expo';
+import type { AudioPlaylist } from 'expo-audio';
 
 import type { Song } from '@/library';
+import { getJson, Offline } from '@/net';
 
 const Ytdlp = requireNativeModule<{
   search(query: string): Promise<string>;
   streamInfo(url: string): Promise<string>;
   save(url: string): Promise<string>;
   warmUp(): Promise<void>;
+  addStream(player: AudioPlaylist, url: string, headers: Record<string, string>): void;
+  removeAt(player: AudioPlaylist, index: number): void;
+  prepare(player: AudioPlaylist): void;
 }>('Ytdlp');
 
 export type Result = { id: string; url: string; title: string; artist: string; duration: number };
@@ -44,30 +49,22 @@ async function searchOnce(query: string): Promise<Result[]> {
   try {
     const found = await quickSearch(query);
     if (found.length) return found;
-  } catch {
-    // YouTube changed something, or answered too slowly: fall back to yt-dlp
+  } catch (e) {
+    if (e instanceof Offline) throw e; // yt-dlp needs the same connection
+    // YouTube changed something: fall back to yt-dlp
   }
   return parseResults(await Ytdlp.search(query));
 }
 
 async function quickSearch(query: string): Promise<Result[]> {
-  const stop = new AbortController();
-  const timer = setTimeout(() => stop.abort(), 5000); // a hung request would otherwise wait a minute
-  const r = await fetch('https://www.youtube.com/youtubei/v1/search?prettyPrint=false', {
+  const j = (await getJson('https://www.youtube.com/youtubei/v1/search?prettyPrint=false', {
     method: 'POST',
-    signal: stop.signal,
     headers: { 'Content-Type': 'application/json' },
     // params: videos only (no channels, playlists or shorts shelves)
     body: JSON.stringify({ context: { client: { clientName: 'WEB', clientVersion: '2.20250101.00.00', hl: 'en' } }, query, params: 'EgIQAQ==' }),
-  });
-  try {
-    if (!r.ok) throw new Error(`YouTube answered ${r.status}`);
-    const j = (await r.json()) as { responseContext?: { visitorData?: string } };
-    visitorData ||= j.responseContext?.visitorData ?? '';
-    return parseQuick(j);
-  } finally {
-    clearTimeout(timer);
-  }
+  })) as { responseContext?: { visitorData?: string } };
+  visitorData ||= j.responseContext?.visitorData ?? '';
+  return parseQuick(j);
 }
 
 type Text = { simpleText?: string; runs?: { text: string }[] };
@@ -108,6 +105,20 @@ const ready = new Map<string, Song>();
 export const isReady = (id: string) => ready.has(id);
 /** The downloaded song, or undefined while it isn't. */
 export const readySong = (id: string) => ready.get(id);
+/** Drops every link, so songs get a new one: they expire after a few hours and stop working on another network. */
+export function forgetLinks() {
+  fetching.clear();
+  ready.clear();
+}
+/** Adds a song to the player; online ones through our own native code, which can reconnect and jump (StreamSource.kt). */
+export function addSong(player: AudioPlaylist, s: Song) {
+  if (s.headers) Ytdlp.addStream(player, s.uri, s.headers);
+  else player.add({ uri: s.uri });
+}
+/** Takes song `index` out of the player. */
+export const removeAt = (player: AudioPlaylist, index: number) => Ytdlp.removeAt(player, index);
+/** Makes the player usable again after an error. */
+export const prepare = (player: AudioPlaylist) => Ytdlp.prepare(player);
 
 /** Gets the song into the cache and returns it as something the player can play.
  *  A tap on a song that is being pre-loaded joins that download instead of starting a second one. */
@@ -126,17 +137,13 @@ type Fmt = { url?: string; signatureCipher?: string; mimeType?: string; bitrate?
 
 /** The stream, or why the player API couldn't give one. */
 async function playerInfo(id: string): Promise<{ url: string; headers: Record<string, string> } | string> {
-  const stop = new AbortController();
-  const timer = setTimeout(() => stop.abort(), 5000);
   try {
-    const r = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
+    if (!visitorData) await quickSearch(id); // nothing searched yet (a song from Home or a playlist): gets the id
+    const j = (await getJson('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
       method: 'POST',
-      signal: stop.signal,
       headers: { 'Content-Type': 'application/json', 'User-Agent': UA, 'X-YouTube-Client-Name': '101', 'X-YouTube-Client-Version': CLIENT.clientVersion, ...(visitorData && { 'X-Goog-Visitor-Id': visitorData }) },
       body: JSON.stringify({ videoId: id, context: { client: { ...CLIENT, ...(visitorData && { visitorData }) } }, contentCheckOk: true, racyCheckOk: true }),
-    });
-    if (!r.ok) return `HTTP ${r.status}`;
-    const j = (await r.json()) as { playabilityStatus?: { status?: string; reason?: string }; streamingData?: { adaptiveFormats?: Fmt[] } };
+    })) as { playabilityStatus?: { status?: string; reason?: string }; streamingData?: { adaptiveFormats?: Fmt[] } };
     if (j.playabilityStatus?.status !== 'OK') return `${j.playabilityStatus?.status} ${j.playabilityStatus?.reason ?? ''}`.trim();
     const all = (j.streamingData?.adaptiveFormats ?? []).filter((f) => f.mimeType?.startsWith('audio/'));
     // m4a first (plays everywhere), then any other audio (webm/opus also plays on Android); best bitrate first.
@@ -146,9 +153,8 @@ async function playerInfo(id: string): Promise<{ url: string; headers: Record<st
     if (audio?.url) return { url: audio.url, headers: { 'User-Agent': UA } };
     return `no plain audio URL (${all.length} audio, ${all.filter((f) => f.signatureCipher).length} ciphered)`;
   } catch (e) {
+    if (e instanceof Offline) throw e; // yt-dlp needs the same connection
     return e instanceof Error ? e.message : 'failed'; // fall back to yt-dlp
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -158,8 +164,8 @@ export function toSong(r: Result): Promise<Song> {
     // Stream like the desktop app so a tap starts at once. The player API (above) is tried first; yt-dlp, slow
     // to start, is the fallback for videos it can't resolve. The app plays the URL through its own player with
     // the right headers, so it holds a media session through a screen lock.
-    // shortcut: the URL expires after a few hours — fine within a session; a stale one fails and the error
-    // clears the cache entry, so the next tap re-extracts. No offline cache for online songs now.
+    // shortcut: the URL expires after a few hours; a stale one fails to play, and the app then drops all links
+    // and gets a new one (the `failure` effect in index.tsx). No offline cache for online songs now.
     song = (async () => {
       const api = await playerInfo(r.id);
       const info = typeof api === 'string' ? (JSON.parse(await Ytdlp.streamInfo(r.url)) as { url: string; headers: Record<string, string> }) : api;
