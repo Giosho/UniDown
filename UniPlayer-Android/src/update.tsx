@@ -1,11 +1,13 @@
 import Constants from 'expo-constants';
 import { File, Paths } from 'expo-file-system';
-import { useEffect, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import * as Network from 'expo-network';
+import { useEffect, useRef, useState } from 'react';
+import { Alert, AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { getJson } from '@/net';
-import { installApk } from '@/online';
+import { installUpdate } from '@/online';
 import { C } from '@/playlist-ui';
+import { mayClose } from '@/quiet';
 
 const RELEASES = 'https://api.github.com/repos/Giosho/UniDown/releases?per_page=100';
 
@@ -27,47 +29,94 @@ export function newest(releases: Release[], current: string): Update | undefined
     .find((u) => isNewer(u.version, current));
 }
 
-/** "A new version is ready", looked up once when the app opens; a tap downloads it and opens Android's installer. */
-export function UpdateBar() {
+// The update is kept in the app's own files (the cache can be emptied while it downloads), with its version beside it.
+const apk = () => new File(Paths.document, 'update.apk');
+const marker = () => new File(Paths.document, 'update.txt');
+
+/** Updates by itself: a new version is looked up when the app opens, downloaded in the background on Wi-Fi, and
+ *  installed when you leave the app while nothing plays. The bar lets you do it yourself (on mobile data too). */
+export function UpdateBar({ playing }: { playing: boolean }) {
   const [update, setUpdate] = useState<Update>();
-  const [percent, setPercent] = useState<number | null>(null); // while it downloads
+  const [ready, setReady] = useState(false); // downloaded, waiting to be installed
+  const [percent, setPercent] = useState<number | null>(null); // while you watch it download
+  const [hidden, setHidden] = useState(false);
+  const quiet = useRef(!playing);
+  quiet.current = !playing;
 
   useEffect(() => {
     const current = Constants.expoConfig?.version;
     if (!current) return;
-    getJson(RELEASES).then((r) => setUpdate(newest(r, current)), () => {}); // offline: next time
+    (async () => {
+      const found = newest(await getJson(RELEASES), current);
+      const have = marker().exists ? marker().textSync() : '';
+      if (!found) {
+        if (apk().exists) apk().delete(); // installed already
+        return;
+      }
+      setUpdate(found);
+      if (have === found.version && apk().exists) return setReady(true);
+      const net = await Network.getNetworkStateAsync();
+      if (net.type === Network.NetworkStateType.WIFI) await download(found, false); // mobile data: only when you tap
+    })().catch(() => {}); // offline: next time
   }, []);
 
-  if (!update) return null;
+  async function download(u: Update, shown: boolean) {
+    if (apk().exists) apk().delete();
+    if (marker().exists) marker().delete();
+    let at = 0;
+    const onProgress = ({ bytesWritten, totalBytes }: { bytesWritten: number; totalBytes: number }) => {
+      const p = totalBytes > 0 ? Math.floor((bytesWritten / totalBytes) * 100) : 0;
+      if (shown && p !== at) setPercent((at = p));
+    };
+    await File.createDownloadTask(u.url, apk(), { onProgress }).downloadAsync();
+    marker().create();
+    marker().write(u.version);
+    setReady(true);
+  }
 
-  async function install({ url, version }: Update) {
-    setPercent(0);
+  // Leaving the app with nothing playing or downloading: the update goes in then, so it interrupts nothing. Once per run;
+  // if Android wants its "Install?" window and can't show it now, the bar offers it next time.
+  const tried = useRef(false);
+  useEffect(() => {
+    if (!ready) return;
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'background' || !quiet.current || !mayClose() || tried.current) return;
+      tried.current = true;
+      installUpdate(apk().uri).catch(() => {});
+    });
+    return () => sub.remove();
+  }, [ready]);
+
+  async function now(u: Update) {
     try {
-      const file = new File(Paths.cache, 'update.apk');
-      if (file.exists) file.delete();
-      let shown = 0;
-      const onProgress = ({ bytesWritten, totalBytes }: { bytesWritten: number; totalBytes: number }) => {
-        const p = totalBytes > 0 ? Math.floor((bytesWritten / totalBytes) * 100) : 0;
-        if (p !== shown) setPercent((shown = p));
-      };
-      await File.createDownloadTask(url, file, { onProgress }).downloadAsync();
-      installApk(file.contentUri);
+      if (!ready) {
+        setPercent(0);
+        await download(u, true);
+      }
+      await installUpdate(apk().uri);
     } catch (e) {
-      Alert.alert(`Could not get UniPlayer ${version}`, e instanceof Error ? e.message : String(e));
+      Alert.alert(`Could not get UniPlayer ${u.version}`, e instanceof Error ? e.message : String(e));
     } finally {
       setPercent(null);
     }
   }
 
+  if (!update || hidden) return null;
   return (
     <View style={styles.bar}>
-      <Text style={styles.text}>{percent === null ? `UniPlayer ${update.version} is ready (${Math.round(update.size / 1e6)} MB)` : `Downloading the update… ${percent}%`}</Text>
+      <Text style={styles.text}>
+        {percent !== null
+          ? `Downloading the update… ${percent}%`
+          : ready
+            ? `UniPlayer ${update.version} is ready. It installs when you leave the app.`
+            : `UniPlayer ${update.version} is out (${Math.round(update.size / 1e6)} MB)`}
+      </Text>
       {percent === null && (
         <>
-          <Pressable onPress={() => install(update)} style={styles.button} accessibilityRole="button">
-            <Text style={styles.buttonText}>Update</Text>
+          <Pressable onPress={() => now(update)} style={styles.button} accessibilityRole="button">
+            <Text style={styles.buttonText}>{ready ? 'Install now' : 'Update'}</Text>
           </Pressable>
-          <Pressable onPress={() => setUpdate(undefined)} hitSlop={10} accessibilityRole="button" accessibilityLabel="Not now">
+          <Pressable onPress={() => setHidden(true)} hitSlop={10} accessibilityRole="button" accessibilityLabel="Not now">
             <Text style={styles.text}>✕</Text>
           </Pressable>
         </>

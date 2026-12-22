@@ -5,19 +5,23 @@ import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View 
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { nameProblem, tintOf, type MyPlaylist } from '@/playlists';
+import { stepOut } from '@/quiet';
 
 export const C = { bg: '#0D0D0F', surface: '#1A1A20', hover: '#26262E', text: '#F2F2F7', muted: '#9A9AAE', accent: '#7C5CFF', track: '#2E2E38', bad: '#FF7A8A' };
 
-/** A playlist's picture: yours shows its picture or its letter on a colour; a folder shows a folder. */
-export function Art({ name, cover, mine, size }: { name: string; cover?: string; mine?: boolean; size: number }) {
-  const box = { width: size, height: size, borderRadius: size / 6 };
-  if (!mine) {
-    return (
-      <View style={[box, styles.center, { backgroundColor: C.hover }]}>
-        <Text style={{ fontSize: size * 0.45 }}>{name === 'All songs' ? '🎵' : '📁'}</Text>
-      </View>
-    );
-  }
+// The app's own lists; any other that isn't yours is a folder.
+const PICTURES: Record<string, number> = {
+  'Saved songs': require('../assets/images/saved-songs.png'),
+  'All songs': require('../assets/images/all-songs.png'),
+  'Recently played': require('../assets/images/recently-played.png'),
+  'Most played': require('../assets/images/most-played.png'),
+};
+const FOLDER: number = require('../assets/images/folder.png');
+
+/** A playlist's picture: yours shows its picture or its letter on a colour; a folder shows a folder. An artist's is round. */
+export function Art({ name, cover, mine, round, size }: { name: string; cover?: string; mine?: boolean; round?: boolean; size: number }) {
+  const box = { width: size, height: size, borderRadius: round ? size / 2 : Math.min(8, size / 6) };
+  if (!mine) return <Image source={PICTURES[name] ?? FOLDER} style={box} contentFit="cover" />;
   if (cover) return <Image source={{ uri: cover }} style={box} contentFit="cover" />;
   return (
     <View style={[box, styles.center, { backgroundColor: tintOf(name) }]}>
@@ -41,7 +45,7 @@ export function SaveMark({ title, on, onPress }: { title: string; on: boolean; o
 }
 
 /** A sheet that slides up from the bottom. */
-function Sheet({ visible, onClose, children }: { visible: boolean; onClose: () => void; children: React.ReactNode }) {
+export function Sheet({ visible, onClose, children }: { visible: boolean; onClose: () => void; children: React.ReactNode }) {
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
       <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close" />
@@ -68,6 +72,7 @@ export function PlaylistSheet({
   const problem = nameProblem(name, mine, editing?.name);
 
   async function pick() {
+    stepOut();
     const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 0.8 });
     if (!r.canceled) setCover(r.assets[0].uri);
   }
@@ -85,8 +90,8 @@ export function PlaylistSheet({
       <View style={styles.center}>
         <Pressable onPress={pick} accessibilityLabel="Choose a picture" style={styles.artBtn}>
           <Art name={name} cover={cover} mine size={150} />
-          <View style={styles.camera}>
-            <Text style={styles.cameraIcon}>📷</Text>
+          <View style={styles.badge}>
+            <Image source={require('../assets/images/gallery.png')} style={styles.badgeIcon} />
           </View>
         </Pressable>
         <Pressable onPress={cover ? () => setCover(undefined) : pick} hitSlop={8}>
@@ -130,13 +135,14 @@ export function PlaylistSheet({
 
 /** Long-press on a song: play it next or queue it, add it to one of your playlists, or take it out of the one you're in. */
 export function AddSheet({
-  title, saved, onSave, mine, inMine, onPlayNext, onQueue, onAdd, onNew, onRemove, onClose,
+  title, saved, onSave, mine, inMine, onPlayNext, onQueue, onShare, onAdd, onNew, onRemove, onClose,
 }: {
   title: string;
   saved: boolean;
   onSave: () => void; // or take it out again
   onPlayNext: () => void;
   onQueue: () => void;
+  onShare?: () => void; // one song only
   mine: MyPlaylist[];
   inMine: boolean;
   onAdd: (p: MyPlaylist) => void;
@@ -158,6 +164,11 @@ export function AddSheet({
           <Text style={styles.buttonText}>{saved ? '✓  Saved' : '＋  Save'}</Text>
         </Pressable>
       </View>
+      {onShare && (
+        <Pressable onPress={onShare} style={styles.button} accessibilityLabel="Share the song">
+          <Text style={styles.buttonText}>Share</Text>
+        </Pressable>
+      )}
       <Text style={styles.label}>Add to playlist</Text>
       <ScrollView style={styles.list}>
         <Pressable onPress={onNew} style={styles.option}>
@@ -221,8 +232,8 @@ const styles = StyleSheet.create({
   handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: C.track, marginVertical: 10 },
   heading: { color: C.text, fontSize: 20, fontWeight: '700', marginBottom: 16 },
   artBtn: { marginBottom: 10 },
-  camera: { position: 'absolute', right: -6, bottom: -6, width: 40, height: 40, borderRadius: 20, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: C.bg },
-  cameraIcon: { fontSize: 16 },
+  badge: { position: 'absolute', right: -8, bottom: -8, width: 46, height: 46, borderRadius: 23, backgroundColor: C.hover, alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: C.bg },
+  badgeIcon: { width: 24, height: 24 },
   link: { color: C.muted, fontSize: 13, textDecorationLine: 'underline', marginBottom: 8 },
   label: { color: C.muted, fontSize: 12, fontWeight: '600', marginBottom: 6, marginTop: 8 },
   input: { backgroundColor: C.surface, color: C.text, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16, borderWidth: 1, borderColor: C.track },

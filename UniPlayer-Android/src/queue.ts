@@ -30,9 +30,9 @@ export function findVideo(t: Track): Promise<Result | undefined> {
   const key = `${t.artist}|${t.title}`;
   let p = lookups.get(key);
   if (!p) {
-    p = search(`${t.artist} - ${t.title}`).then((r) => {
-      const v = pickVideo(r, t.artist, t.duration);
-      const named = v && { ...v, title: t.title, artist: t.artist };
+    p = search(`${t.artist} - ${t.title}`, true).then((r) => {
+      const v = pickVideo(r, t.artist, t.duration, t.title);
+      const named = v && { ...v, title: t.title, artist: t.artist, music: true }; // music: saved as "Artist - Song"
       if (named) found.set(key, named);
       return named;
     });

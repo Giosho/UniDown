@@ -1,4 +1,5 @@
 import { Image } from 'expo-image';
+import { SymbolView } from 'expo-symbols';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, BackHandler, Pressable, ScrollView, StyleSheet, Text, View, type LayoutRectangle } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -32,6 +33,7 @@ export type Controls = {
   onArtist: () => void;
   saved: boolean; // the song is in Saved songs
   onSave: () => void;
+  onShare: () => void;
   sleepLabel: string; // "Sleep" when off
   onSleep: () => void;
   onQueue: () => void;
@@ -113,7 +115,6 @@ function LyricsView({ p }: { p: Playing }) {
 export function MiniBar({ p, c, onOpen, onVideoRect }: { p: Playing; c: Controls; onOpen: () => void; onVideoRect: (r: LayoutRectangle) => void }) {
   return (
     <SafeAreaView edges={[]} style={styles.mini}>{/* the tab bar below it keeps clear of the phone's buttons */}
-      <Seek p={p} c={c} />
       <Pressable onPress={onOpen} style={styles.miniRow} accessibilityLabel="Open the player">
         {p.video ? (
           <VideoSlot onRect={onVideoRect} style={styles.miniVideo} />
@@ -133,6 +134,7 @@ export function MiniBar({ p, c, onOpen, onVideoRect }: { p: Playing; c: Controls
           <Text style={styles.miniIcon}>▶▶</Text>
         </Pressable>
       </Pressable>
+      <Seek p={p} c={c} />
     </SafeAreaView>
   );
 }
@@ -174,6 +176,9 @@ export function NowPlaying({
       <View style={styles.info}>
         <View style={styles.titleRow}>
           <Text style={[styles.bigTitle, styles.grow]} numberOfLines={2}>{p.title}</Text>
+          <Pressable onPress={c.onShare} style={styles.shareBtn} hitSlop={6} accessibilityRole="button" accessibilityLabel="Share the song">
+            <SymbolView name={{ ios: 'square.and.arrow.up', android: 'share', web: 'share' }} size={22} tintColor={C.text} />
+          </Pressable>
           <SaveMark title={p.title} on={c.saved} onPress={c.onSave} />
         </View>
         {p.artist ? (
@@ -231,13 +236,13 @@ const styles = StyleSheet.create({
   text: { color: C.text, fontSize: 15, flexShrink: 1 },
   muted: { color: C.muted, fontSize: 13 },
   // mini bar
-  mini: { backgroundColor: C.surface },
-  miniRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingVertical: 10 },
+  mini: { backgroundColor: C.hover, marginHorizontal: 8, marginBottom: 4, borderRadius: 8, overflow: 'hidden' },
+  miniRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 8, paddingTop: 8, paddingBottom: 4 },
   miniVideo: { width: 78, height: 44, borderRadius: 6, backgroundColor: '#000' },
   miniArt: { width: 44, height: 44, borderRadius: 6 },
   miniBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   miniIcon: { color: C.text, fontSize: 18 },
-  seekSmall: { paddingTop: 0, paddingBottom: 4 },
+  seekSmall: { paddingTop: 4 },
   track: { height: 3, backgroundColor: C.track },
   fill: { height: 3, backgroundColor: C.accent },
   // full player
@@ -251,6 +256,7 @@ const styles = StyleSheet.create({
   bigArt: { width: 280, height: 280, borderRadius: 16 },
   info: { paddingHorizontal: 24, gap: 4, marginBottom: 16 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  shareBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
   bigTitle: { color: C.text, fontSize: 22, fontWeight: '700' },
   artist: { color: C.accent, fontSize: 16, fontWeight: '600' },
   seekBig: { paddingVertical: 14, justifyContent: 'center' },

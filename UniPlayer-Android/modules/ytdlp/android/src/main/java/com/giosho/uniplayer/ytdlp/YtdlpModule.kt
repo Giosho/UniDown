@@ -1,11 +1,18 @@
 package com.giosho.uniplayer.ytdlp
 
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageInstaller
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import androidx.media3.exoplayer.ExoPlayer
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
@@ -51,13 +58,48 @@ class YtdlpModule : Module() {
       }
     }
 
-    // Opens Android's own installer on a downloaded update; it only accepts one signed with this app's key.
-    Function("installApk") { uri: String ->
-      context.startActivity(
-        Intent(Intent.ACTION_VIEW)
-          .setDataAndType(Uri.parse(uri), "application/vnd.android.package-archive")
-          .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-      )
+    // Installs a downloaded update through Android's installer session. Android then may skip its "Install?" window
+    // (allowed when this app installed the version before); otherwise the window opens. Android only accepts an APK
+    // signed with this app's key.
+    AsyncFunction("installUpdate") { uri: String ->
+      val apk = File(Uri.parse(uri).path!!)
+      val installer = context.packageManager.packageInstaller
+      val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+        setAppPackageName(context.packageName)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+      }
+      val id = installer.createSession(params)
+      installer.openSession(id).use { session ->
+        session.openWrite("update.apk", 0, apk.length()).use { out ->
+          apk.inputStream().use { it.copyTo(out) }
+          session.fsync(out)
+        }
+        val action = "${context.packageName}.UPDATE_STATUS"
+        ContextCompat.registerReceiver(context, object : BroadcastReceiver() {
+          override fun onReceive(c: Context, i: Intent) {
+            if (i.getIntExtra(PackageInstaller.EXTRA_STATUS, -1) == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+              IntentCompat.getParcelableExtra(i, Intent.EXTRA_INTENT, Intent::class.java)?.let { c.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            } else {
+              c.unregisterReceiver(this) // done, or failed: the app shows the update again next time
+            }
+          }
+        }, IntentFilter(action), ContextCompat.RECEIVER_NOT_EXPORTED)
+        val status = PendingIntent.getBroadcast(context, id, Intent(action).setPackage(context.packageName), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
+        session.commit(status.intentSender)
+      }
+    }
+
+    // React Native's own Share only takes text. The clip gives the chosen app (and the sheet's preview) the right to read the file.
+    Function("shareFile") { uri: String, type: String ->
+      val file = Uri.parse(uri)
+      val send = Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, file).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      send.clipData = ClipData.newRawUri(null, file)
+      context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    // The song's picture for a story (Story.kt); `out` is a file:// address in the app's cache.
+    AsyncFunction("makeStory") { out: String, cover: String?, tint: String, title: String, artist: String ->
+      writeStory(context, File(Uri.parse(out).path!!), cover, tint, title, artist)
     }
 
     // expo-audio's playlist has no call for these three; they work on the same player, on the main thread like its own.
@@ -120,7 +162,8 @@ class YtdlpModule : Module() {
     }.runOnQueue(ytdlpQueue)
 
     // Saves an MP3 in Download/UniPlayer, which then shows up as the "UniPlayer" folder in the library.
-    AsyncFunction("save") { url: String ->
+    // `name`: the file's name, for a song whose video title lacks the artist (YouTube Music's); "" for the video's title.
+    AsyncFunction("save") { url: String, name: String ->
       val folder = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "UniPlayer")
       folder.mkdirs()
       val path = run(
@@ -128,7 +171,7 @@ class YtdlpModule : Module() {
           .addOption("--extractor-args", "youtube:player_client=visionos,default") // full-speed audio (see play)
           .addOption("-x").addOption("--audio-format", "mp3").addOption("--audio-quality", "0")
           .addOption("--embed-metadata")
-          .addOption("-o", File(folder, "%(title)s.%(ext)s").path)
+          .addOption("-o", File(folder, name.replace(Regex("[\\\\/:*?\"<>|]"), "").replace("%", "%%").ifBlank { "%(title)s" } + ".%(ext)s").path)
           .addOption("--print", "after_move:filepath")
       ).trim().lines().last()
       MediaScannerConnection.scanFile(context, arrayOf(path), null, null)

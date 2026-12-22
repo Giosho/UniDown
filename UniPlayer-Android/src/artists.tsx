@@ -228,7 +228,7 @@ export function Artists({
                 <>
                   {first && <Text style={styles.section}>{youtube ? 'ON YOUTUBE' : 'WHICH ONE?'}</Text>}
                   <Pressable onPress={() => openArtist(item)} style={styles.row}>
-                    <Art name={item.name} cover={item.cover} mine size={52} />
+                    <Art name={item.name} cover={item.cover} mine round size={52} />
                     <View style={styles.grow}>
                       <Text style={styles.text} numberOfLines={1}>{item.name}</Text>
                       <Text style={styles.muted} numberOfLines={1}>{item.about}</Text>
@@ -252,7 +252,7 @@ export function Artists({
             }
             renderItem={({ item }) => (
               <Pressable onPress={() => findArtist(item, true)} style={styles.row}>
-                <Art name={item} mine size={44} />
+                <Art name={item} mine round size={44} />
                 <Text style={styles.text} numberOfLines={1}>{item}</Text>
                 <Text style={styles.chevron}>›</Text>
               </Pressable>
@@ -306,7 +306,7 @@ export function Artists({
       <View style={styles.grow}>
         {top}
         <View style={styles.artistHead}>
-          <Art name={artist.name} cover={artist.cover} mine size={96} />
+          <Art name={artist.name} cover={artist.cover} mine round size={96} />
           <View style={styles.grow}>
             <Text style={styles.title} numberOfLines={2}>{artist.name}</Text>
             <Text style={styles.muted}>{[count(albums.length, 'album'), count(songs.length, 'song')].filter(Boolean).join(' · ')}</Text>
@@ -359,7 +359,7 @@ export function Artists({
         ListHeaderComponent={
           <View style={styles.albumHead}>
             <Image source={{ uri: album.cover }} style={styles.albumCover} contentFit="cover" />
-            <View style={styles.grow}>
+            <View>
               <Text style={styles.kind}>ALBUM</Text>
               <Text style={styles.albumName} numberOfLines={3}>{album.name}</Text>
               <Text style={styles.muted}>
@@ -416,10 +416,10 @@ const styles = StyleSheet.create({
   others: { textAlign: 'center', padding: 16 },
   card: { flex: 1, maxWidth: '50%', paddingHorizontal: 4, paddingBottom: 16, gap: 4 },
   cover: { width: '100%', aspectRatio: 1, borderRadius: 10, backgroundColor: C.surface, marginBottom: 4 },
-  albumHead: { flexDirection: 'row', gap: 16, padding: 16, alignItems: 'center' },
-  albumCover: { width: 120, height: 120, borderRadius: 10, backgroundColor: C.surface },
+  albumHead: { gap: 14, padding: 16, paddingTop: 4 },
+  albumCover: { width: 190, height: 190, alignSelf: 'center', borderRadius: 8, backgroundColor: C.surface },
   kind: { color: C.muted, fontSize: 11, fontWeight: '600', letterSpacing: 1 },
-  albumName: { color: C.text, fontSize: 20, fontWeight: '700' },
+  albumName: { color: C.text, fontSize: 24, fontWeight: '800' },
   play: { alignSelf: 'flex-start', backgroundColor: C.accent, borderRadius: 18, paddingHorizontal: 16, paddingVertical: 8, marginTop: 10 },
   albumButtons: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 8 },
   link: { color: C.accent, fontWeight: '600' },

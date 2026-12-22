@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { recap, years } from '@/listening';
 import { C } from '@/playlist-ui';
+import { stepOut } from '@/quiet';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const num = (x: number) => x.toLocaleString('en-US');
@@ -21,6 +22,7 @@ export function Recap({ onClose }: { onClose: () => void }) {
       r.artists.length > 0 && `Top artists: ${r.artists.map((a) => a.name).join(', ')}`,
       r.songs.length > 0 && `Top songs: ${r.songs.slice(0, 5).map((s) => s.title).join(', ')}`,
     ];
+    stepOut();
     Share.share({ message: lines.filter(Boolean).join('\n') }).catch(() => {}); // closing the share sheet isn't an error worth showing
   }
 

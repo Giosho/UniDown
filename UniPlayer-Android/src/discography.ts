@@ -115,9 +115,13 @@ export function parseTracks(json: { results?: Row[] }): Track[] {
 }
 
 /** The video as long as the song (within 15 s), so a title song doesn't pick the full album video; the artist's own channel first. */
-export function pickVideo(found: Result[], artist: string, length: number): Result | undefined {
+export function pickVideo(found: Result[], artist: string, length: number, title = ''): Result | undefined {
   const own = (r: Result) => simple(r.artist.replace(/ - Topic$|VEVO$/i, '')).includes(simple(artist));
-  const sorted = [...found].sort((a, b) => Number(own(b)) - Number(own(a)));
+  // Videos named after the song come first: otherwise another song by the band with the same length could win.
+  // "(Remastered)" and the like are left out of the name, as videos often don't have them.
+  const name = simple(title.replace(/\s*[([].*?[)\]]/g, ''));
+  const named = found.filter((r) => name && simple(r.title).includes(name));
+  const sorted = [...(named.length ? named : found)].sort((a, b) => Number(own(b)) - Number(own(a)));
   return (
     sorted.find((r) => length > 0 && Math.abs(r.duration - length) <= 15) ??
     sorted.find((r) => !length || r.duration < length * 2) ??
@@ -166,6 +170,7 @@ if (__DEV__) {
   const v = (id: string, duration: number, artist = 'x') => ({ id, url: '', title: id, artist, duration });
   console.assert(pickVideo([v('album', 2100), v('live', 230), v('song', 190)], 'X', 184)?.id === 'song', 'pickVideo length');
   console.assert(pickVideo([v('other', 185), v('own', 186, 'Deicide - Topic')], 'Deicide', 184)?.id === 'own', 'pickVideo own');
+  console.assert(pickVideo([v('Band - Other Song', 300, 'Band'), v('Band - Dead Eternity (Official)', 340, 'Band')], 'Band', 301, 'Dead Eternity (Remastered)')?.id === 'Band - Dead Eternity (Official)', 'pickVideo name');
   console.assert(artistsIn(['Deicide - A', 'deicide - B', 'Queen – C', 'no artist']).join() === 'Deicide,Queen', 'artistsIn');
   const songs = { results: [{ artistId: 1, artistName: 'Pacha', trackName: 'Pacha Mama' }, { artistId: 2, artistName: 'Other', trackName: 'Dream' }, { artistId: 3, artistName: 'Pacha', trackName: 'Dream' }] };
   console.assert(parseArtistOfSong(songs, 'PACHA', 'Pacha - Dream (Official Video)')?.id === 3, 'the Pacha who has that song');

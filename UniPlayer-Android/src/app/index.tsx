@@ -1,16 +1,19 @@
-import { createAudioPlaylist, setAudioModeAsync, useAudioPlaylistStatus, type AudioPlaylistLoopMode } from 'expo-audio';
+import { createAudioPlayer, createAudioPlaylist, setAudioModeAsync, useAudioPlaylistStatus, type AudioPlayer, type AudioPlaylistLoopMode } from 'expo-audio';
 import * as MediaLibrary from 'expo-media-library/legacy';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, AppState, FlatList, type LayoutRectangle, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, ToastAndroid, View } from 'react-native';
+import { Alert, AppState, BackHandler, FlatList, type LayoutRectangle, Linking, Pressable, StyleSheet, Text, TextInput, ToastAndroid, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
+import { SymbolView } from 'expo-symbols';
 
 import { formatTime, loadLibrary, makeQueue, shuffleAll, type Playlist, type Song } from '@/library';
 import { Home, TabBar, type Section } from '@/home';
-import { addSong, forgetLinks, prepare, removeAt, save, search, toSong, type Result } from '@/online';
+import { LibraryList, useFilter } from '@/library-list';
+import { addSong, forgetLinks, isKept, prepare, removeAt, save, search, toSong, type Result } from '@/online';
 import { Artists, trackKey, type Request } from '@/artists';
 import { artistIn, artistsIn, artistsLike, cleanArtist, pictureOf, type Artist, type Track } from '@/discography';
 import { AddSheet, Art, PlaylistSheet, QueueSheet, SaveMark } from '@/playlist-ui';
+import { addMusic, pickMusic, sendMusic } from '@/move';
 import { dropCover, keepCover, loadMine, saveMine, summary, type MyPlaylist } from '@/playlists';
 import { MiniBar, NowPlaying, type Controls, type Playing } from '@/now-playing';
 import { YouTubeEngine, yt, type WebHandle, type YouTubeStatus } from '@/youtube-player';
@@ -21,6 +24,13 @@ import { flip, isSaved, keepSaved, loadSaved, type Saved } from '@/saved';
 import { Recap } from '@/recap';
 import { offerCrashReport } from '@/crash';
 import { UpdateBar } from '@/update';
+import { keepSettings, loadSettings, remember, SettingsSheet, type Settings } from '@/settings';
+import { ExportifyScreen } from '@/exportify';
+import { PickSongs, Tick } from '@/pick-songs';
+import { ShareSheet } from '@/share';
+import { fromCsv, SPOTIFY_MOST, SpotifySheet, spotifyFile } from '@/spotify';
+import { radioAfter } from '@/radio';
+import { stepOut, working } from '@/quiet';
 
 const C = { bg: '#16161C', surface: '#20202A', hover: '#2B2B38', text: '#F2F2F7', muted: '#9A9AAE', accent: '#7C5CFF', track: '#33333F' };
 const REPEAT: AudioPlaylistLoopMode[] = ['none', 'all', 'single'];
@@ -41,11 +51,17 @@ type View_ = { key: string; name: string; kind: 'FOLDER' | 'PLAYLIST' | 'HISTORY
 export default function Library() {
   const [allowed, setAllowed] = useState<boolean | null>(null);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
-  const [selected, setSelected] = useState('folder:All songs');
+  const [selected, setSelected] = useState<string | null>(null); // the list open in the Library; null shows them all
+  const listFrom = useRef<Section>('library'); // the tab that list was opened from
+  const [filter, setFilter] = useFilter();
   const [mine, setMine] = useState<MyPlaylist[]>(loadMine);
   // The New/Edit sheet: which playlist (null for a new one), and a song to put in the new one.
-  const [sheet, setSheet] = useState<{ editing: MyPlaylist | null; item?: Item } | null>(null);
-  const [addFor, setAddFor] = useState<Item | null>(null);
+  const [sheet, setSheet] = useState<{ editing: MyPlaylist | null; items?: Item[] } | null>(null);
+  const [addFor, setAddFor] = useState<Item[] | null>(null); // the song (or the picked songs) the ⋮ sheet is for
+  const [picking, setPicking] = useState<Set<number> | null>(null); // rows ticked in the open list; null: not picking
+  const [addingSongs, setAddingSongs] = useState(false); // "Add songs" in your playlist
+  const [spotifyOpen, setSpotifyOpen] = useState(false);
+  const [shareFor, setShareFor] = useState<Item | null>(null);
   const [reorder, setReorder] = useState(false);
   const [loading, setLoading] = useState(false);
   const [shuffle, setShuffle] = useState(false);
@@ -57,13 +73,21 @@ export default function Library() {
   const [busy, setBusy] = useState<Record<string, string>>({});
   const searchCount = useRef(0);
   const [section, setSection] = useState<Section>('home'); // the bottom tab bar
-  const [findArtists, setFindArtists] = useState(false); // Search tab: songs or artists
+  // Search tab: songs (YouTube Music, music only), any YouTube video, or artists
+  const [find, setFind] = useState<'Songs' | 'Videos' | 'Artists'>('Songs');
+  const findArtists = find === 'Artists';
   const [artistRequest, setArtistRequest] = useState<Request | null>(null);
   const [saved, setSaved] = useState(loadSaved);
   const savedFrom = useRef<Section>('library'); // the tab a saved album or artist was opened from
   const [trackStatus, setTrackStatus] = useState<Record<string, string>>({});
   const [history, setHistory] = useState(loadHistory);
   const [sleep, setSleep] = useState<{ label: string; until?: number; end?: string } | null>(null);
+  const [settings, setSettings] = useState(loadSettings);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const changeSettings = (s: Settings) => {
+    setSettings(s);
+    keepSettings(s);
+  };
   // ---- The queue ----
   // Everything lined up to play (a folder, a playlist, search results, an album, plus what you queued),
   // and which one plays now. The app's own player holds the run of downloaded items around it (from
@@ -101,6 +125,7 @@ export default function Library() {
   }
 
   function askPermission() {
+    stepOut();
     return MediaLibrary.requestPermissionsAsync(false, ['audio']).then(({ granted, canAskAgain }) => {
       setAllowed(granted);
       if (granted) refresh();
@@ -124,7 +149,10 @@ export default function Library() {
   }, [nowKey]);
 
   /** Lines up `list` and plays item `i`. */
-  function playItems(list: Item[], i: number) {
+  /** Plays `list` from item `i`; with shuffle on, that one first and the rest mixed (from Home, Search, an album…). */
+  function playItems(list: Item[], i: number, mix = shuffle) {
+    inOrder.current = list;
+    if (mix) [list, i] = [makeQueue(list, i, true), 0];
     misses.current = 0;
     retried.current = '';
     picked.current = itemKey(list[i]);
@@ -141,6 +169,7 @@ export default function Library() {
 
   /** Plays item `i`, from `at` seconds. With `skip` (the queue moving on by itself) a song that can't be had is passed over. */
   async function goTo(list: Item[], i: number, skip = false, at = 0) {
+    endFade();
     resumeAt.current = at;
     const item = list[i];
     const key = itemKey(item);
@@ -173,6 +202,7 @@ export default function Library() {
 
   /** Puts the downloaded run around item `i` into the app's own player and starts `i`. */
   function startRun(list: Item[], i: number) {
+    endFade();
     const { start, songs } = runAround(list, i, playable);
     if (youtube) yt.stop(web);
     setYoutube(null);
@@ -254,6 +284,19 @@ export default function Library() {
     })().catch(() => {});
   }, [items, index]);
 
+  // Keep playing: once the last song starts, similar ones are added after it.
+  const radioFor = useRef('');
+  useEffect(() => {
+    if (!settings.radio || repeat !== 'none' || !nowItem || index !== items.length - 1 || radioFor.current === nowKey) return;
+    radioFor.current = nowKey;
+    const key = nowKey;
+    radioAfter(items).then((more) => {
+      // Only if the list still ends with that song: something else may have been picked meanwhile.
+      if (more.length) setItems((now) => (now.length && itemKey(now[now.length - 1]) === key ? [...now, ...more] : now));
+    }, () => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nowKey, index, items.length, settings.radio, repeat]);
+
   // Downloads that line up right after the player's run join it, so it plays them with no gap.
   useEffect(() => {
     if (!native) return;
@@ -277,10 +320,11 @@ export default function Library() {
     setItems(next);
   }
 
-  function enqueue(item: Item, nextUp: boolean) {
+  function enqueue(list: Item[], nextUp: boolean) {
     setAddFor(null);
-    if (!nowItem) return playItems([item], 0);
-    setUpcoming(insertAfter(items, index, [item], nextUp));
+    setPicking(null);
+    if (!nowItem) return playItems(list, 0);
+    setUpcoming(insertAfter(items, index, list, nextUp));
     ToastAndroid.show(nextUp ? 'Plays next' : 'Added to the queue', ToastAndroid.SHORT);
   }
 
@@ -290,21 +334,22 @@ export default function Library() {
     player.loop = loop;
   }, [loop]);
 
-  async function runSearch() {
-    if (!query.trim()) return;
+  async function runSearch(q = query.trim(), music = find !== 'Videos') {
+    if (!q) return;
+    changeSettings({ ...settings, searches: remember(settings.searches, q) });
     setSearching(true);
     setResults([]);
     setBand(null);
     const thisSearch = ++searchCount.current;
-    const artists = artistsLike(query.trim()).catch((): Artist[] => []); // the songs are what counts here
+    const artists = artistsLike(q).catch((): Artist[] => []); // the songs are what counts here
     try {
-      const found = await search(query.trim());
+      const found = await search(q, music);
       if (thisSearch !== searchCount.current) return; // you searched for something else meanwhile
       setResults(found);
       // The likeliest taps, downloaded one at a time (never at once, which slows the phone) so they start instantly.
       preload(found.slice(0, 3), thisSearch);
       artists.then(async (list) => {
-        const a = artistIn(list, query.trim(), found);
+        const a = artistIn(list, q, found);
         if (!a || thisSearch !== searchCount.current) return;
         setBand(a);
         const cover = await pictureOf(Number(a.id));
@@ -345,6 +390,7 @@ export default function Library() {
 
   async function saveAlbum(tracks: Track[]) {
     ToastAndroid.show('Downloading the album to Download/UniPlayer…', ToastAndroid.SHORT);
+    const done = working();
     for (const t of tracks) {
       const tk = trackKey(t);
       setTrackStatus((s) => ({ ...s, [tk]: 'Downloading…' }));
@@ -357,6 +403,7 @@ export default function Library() {
         setTrackStatus((s) => ({ ...s, [tk]: e instanceof Error ? e.message : 'Failed' }));
       }
     }
+    done();
     refresh();
   }
 
@@ -382,15 +429,42 @@ export default function Library() {
       })),
     ];
   }, [playlists, history, mine, saved.songs]);
-  // The Library's lists of saved albums and artists, which are opened and not played like the others.
-  const savedRows: { id: number | string; name: string; sub: string; cover: string; open: Request }[] | null =
-    selected === 'saved:albums'
-      ? saved.albums.map((a) => ({ id: a.id, name: a.name, sub: [a.by.name, a.year].filter(Boolean).join(' · '), cover: a.cover, open: { album: a } }))
-      : selected === 'saved:artists'
-        ? saved.artists.map((a) => ({ id: a.id, name: a.name, sub: a.about, cover: a.cover, open: { artist: a } }))
-        : null;
-  const view = savedRows ? undefined : (views.find((v) => v.key === selected) ?? views[0]);
+  const view = views.find((v) => v.key === selected);
   const rows = view?.rows ?? [];
+
+  function openList(key: string, from: Section) {
+    listFrom.current = from;
+    setSelected(key);
+    setReorder(false);
+    setPicking(null);
+    setSection('library');
+  }
+
+  /** Ticks or unticks row `j`; the first press and hold starts picking. */
+  function pickRow(j: number) {
+    const next = new Set(picking);
+    if (next.has(j)) next.delete(j);
+    else next.add(j);
+    setPicking(next.size ? next : null);
+  }
+
+  function closeList() {
+    setPicking(null);
+    setSelected(null);
+    setSection(listFrom.current);
+  }
+
+  // The phone's back button leaves the open list, unless the player is over it.
+  const listOpen = section === 'library' && !!view && !open;
+  useEffect(() => {
+    if (!listOpen) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (picking) setPicking(null);
+      else closeList();
+      return true;
+    });
+    return () => sub.remove();
+  }, [listOpen, picking]);
 
   function changeMine(next: MyPlaylist[]) {
     setMine(next);
@@ -402,9 +476,56 @@ export default function Library() {
     keepSaved(next);
   }
 
+  function sendAll() {
+    const lists = views.flatMap((v) => (v.mine ? [{ name: v.name, items: v.rows }] : []));
+    if (!lists.length && !saved.songs.length && !saved.albums.length && !saved.artists.length) {
+      Alert.alert('Nothing to send yet', 'Make a playlist or save some music first.');
+      return;
+    }
+    try {
+      sendMusic(lists, saved);
+    } catch (e) {
+      Alert.alert('Could not send your music', e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  /** Sends one list as a file; opening it on another phone adds it there as a playlist. */
+  function shareList(name: string, list: Item[]) {
+    try {
+      sendMusic([{ name, items: list }], { songs: [], albums: [], artists: [] }, name);
+    } catch (e) {
+      Alert.alert('Could not share the playlist', e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  /** A music file from a friend, or a whole Spotify playlist from exportify.app (a CSV file). */
+  function bringFile(text: string, name: string) {
+    const csv = fromCsv(text, name);
+    const next = addMusic(csv?.text ?? text, playlists[0]?.songs ?? [], mine, saved);
+    changeMine(next.mine);
+    changeSaved(next.saved);
+    ToastAndroid.show(csv ? `${csv.name}: ${csv.count} songs` : 'Your music is here', ToastAndroid.SHORT);
+    if (csv) openList(`mine:${csv.name}`, section);
+  }
+
+  async function receive() {
+    try {
+      const picked = await pickMusic();
+      if (picked) bringFile(picked.text, picked.name);
+    } catch (e) {
+      Alert.alert('Could not open the file', e instanceof Error ? e.message : String(e));
+    }
+  }
+
   function toggleSong(item: Item) {
-    ToastAndroid.show(isSaved(saved.songs, item) ? 'Removed from Saved songs' : 'Saved to your Library', ToastAndroid.SHORT);
-    changeSaved({ ...saved, songs: flip(saved.songs, item) });
+    toggleSongs([item]);
+  }
+
+  /** Saves the songs, or takes them all out of Saved songs when they all are in already. */
+  function toggleSongs(list: Item[]) {
+    const all = list.every((i) => isSaved(saved.songs, i));
+    ToastAndroid.show(all ? 'Removed from Saved songs' : 'Saved to your Library', ToastAndroid.SHORT);
+    changeSaved({ ...saved, songs: list.reduce((kept, i) => (isSaved(kept, i) === all ? flip(kept, i) : kept), saved.songs) });
   }
 
   /** Adds an item to a playlist's list; an online one keeps its details so it can be played later. */
@@ -428,9 +549,9 @@ export default function Library() {
       setSelected(`mine:${name}`);
     } else {
       const fresh: MyPlaylist = { name, cover: kept, ids: [] };
-      changeMine([...mine, sheet.item ? withItem(fresh, sheet.item) : fresh]);
-      if (sheet.item) ToastAndroid.show(`Added to ${name}`, ToastAndroid.SHORT);
-      else setSelected(`mine:${name}`);
+      changeMine([...mine, (sheet.items ?? []).reduce(withItem, fresh)]);
+      if (sheet.items) ToastAndroid.show(`Added to ${name}`, ToastAndroid.SHORT);
+      else openList(`mine:${name}`, 'library');
     }
     setSheet(null);
   }
@@ -440,20 +561,92 @@ export default function Library() {
     if (!old) return;
     dropCover(old.cover);
     changeMine(mine.filter((p) => p !== old));
-    setSelected('folder:All songs');
+    closeList();
     setSheet(null);
   }
 
-  function addTo(p: MyPlaylist, item: Item) {
-    changeMine(mine.map((m) => (m === p ? withItem(m, item) : m)));
-    ToastAndroid.show(`Added to ${p.name}`, ToastAndroid.SHORT);
+  function addTo(p: MyPlaylist, list: Item[]) {
+    changeMine(mine.map((m) => (m === p ? list.reduce(withItem, m) : m)));
+    ToastAndroid.show(`Added ${list.length > 1 ? `${list.length} songs ` : ''}to ${p.name}`, ToastAndroid.SHORT);
     setAddFor(null);
+    setPicking(null);
   }
 
-  function removeFromCurrent(item: Item) {
-    const key = itemKey(item);
-    changeMine(mine.map((m) => (m === view?.mine ? { ...m, ids: m.ids.filter((id) => id !== key) } : m)));
+  function removeFromCurrent(list: Item[]) {
+    const keys = list.map(itemKey);
+    changeMine(mine.map((m) => (m === view?.mine ? { ...m, ids: m.ids.filter((id) => !keys.includes(id)) } : m)));
     setAddFor(null);
+    setPicking(null);
+  }
+
+  /** Brings a Spotify playlist in as one of yours, the same way as a music file from a friend. */
+  async function bringSpotify(link: string) {
+    const { name, text, count } = await spotifyFile(link);
+    const next = addMusic(text, playlists[0]?.songs ?? [], mine, saved);
+    changeMine(next.mine);
+    setSpotifyOpen(false);
+    ToastAndroid.show(`${name}: ${count} songs`, ToastAndroid.SHORT);
+    openList(`mine:${name}`, section);
+    if (count >= SPOTIFY_MOST)
+      Alert.alert(
+        `Only the first ${SPOTIFY_MOST} songs came in`,
+        'Spotify shows no more than that. For the whole playlist: on exportify.app log in with Spotify and tap Export next to the playlist. It comes straight into UniPlayer.',
+        [{ text: 'Not now' }, { text: 'Get the whole playlist', onPress: getWhole }],
+      );
+  }
+
+  // The whole playlist: exportify.app, logged in with your Spotify, makes a file of it. Inside the app the file is
+  // caught as it is made (exportify.tsx); in the phone's browser it is saved, and back in the app the picker opens.
+  const [exportOpen, setExportOpen] = useState(false);
+  function getWhole() {
+    setSpotifyOpen(false);
+    setExportOpen(true);
+  }
+  const exporting = useRef(false);
+  function inBrowser() {
+    setExportOpen(false);
+    exporting.current = true;
+    stepOut();
+    Linking.openURL('https://exportify.app/');
+  }
+  const receiveNow = useRef(receive);
+  receiveNow.current = receive;
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active' || !exporting.current) return;
+      exporting.current = false;
+      ToastAndroid.show('Pick the playlist file you downloaded', ToastAndroid.LONG);
+      receiveNow.current();
+    });
+    return () => sub.remove();
+  }, []);
+
+  /** Downloads a list's online songs to the phone, one at a time; they then play from there, also offline. */
+  const [saving, setSaving] = useState<{ key: string; done: number; total: number } | null>(null);
+  async function saveList(key: string, list: Item[]) {
+    if (saving) return ToastAndroid.show('Already downloading a playlist', ToastAndroid.SHORT);
+    const todo = list.filter((i) => {
+      const r = resultOf(i);
+      return i.kind !== 'song' && !(r && isKept(r.id));
+    });
+    if (!todo.length) return ToastAndroid.show('These songs are all on your phone already', ToastAndroid.SHORT);
+    const done = working();
+    let failed = 0;
+    for (let n = 0; n < todo.length; n++) {
+      setSaving({ key, done: n, total: todo.length });
+      const i = todo[n];
+      try {
+        const r = resultOf(i) ?? (i.kind === 'track' ? await findVideo(i.t) : undefined);
+        if (!r) throw new Error('Not found on YouTube.');
+        await save(r);
+      } catch {
+        failed++;
+      }
+    }
+    done();
+    setSaving(null);
+    refresh();
+    ToastAndroid.show(failed ? `Downloaded ${todo.length - failed}; ${failed} could not be downloaded` : `Downloaded ${todo.length} songs`, ToastAndroid.LONG);
   }
 
   /** Moves row `j` of the open playlist one place up (-1) or down (+1). */
@@ -471,13 +664,27 @@ export default function Library() {
   function playList(shuffled: boolean) {
     if (!rows.length) return;
     setShuffle(shuffled);
-    playItems(shuffled ? shuffleAll(rows) : rows, 0);
+    playItems(rows, shuffled ? Math.floor(Math.random() * rows.length) : 0, shuffled);
+  }
+
+  /** Shuffle in the player: mixes the songs after this one, or puts them back in the list's order. */
+  const inOrder = useRef<Item[]>([]); // the list as it was before shuffling
+  function toggleShuffle() {
+    const on = !shuffle;
+    setShuffle(on);
+    const later = items.slice(index + 1);
+    if (!later.length) return;
+    if (on) inOrder.current = items;
+    const order = new Map(inOrder.current.map((x, k) => [itemKey(x), k] as const));
+    const rank = (x: Item) => order.get(itemKey(x)) ?? Infinity; // songs added since go last
+    const next = on ? shuffleAll(later) : [...later].sort((a, b) => rank(a) - rank(b));
+    setUpcoming([...items.slice(0, index + 1), ...next]);
   }
 
   // ---- Artists ----
   function openRequest(r: Request) {
     setSection('search');
-    setFindArtists(true);
+    setFind('Artists');
     setArtistRequest(r);
   }
 
@@ -496,6 +703,7 @@ export default function Library() {
   const time = youtube ? ytStatus.t : status.currentTime;
 
   function pauseAll() {
+    endFade();
     if (youtube) {
       yt.pause(web);
       setYtStatus((s) => ({ ...s, playing: false }));
@@ -503,6 +711,7 @@ export default function Library() {
   }
 
   function next() {
+    endFade();
     const k = index + 1;
     if (native && k < base + queue.length) {
       player.next();
@@ -513,6 +722,7 @@ export default function Library() {
   }
 
   function previous() {
+    endFade();
     if (time > 3) return seek(0); // like most players: first back to the start of the song
     const k = index - 1;
     if (native && k >= base) player.previous();
@@ -521,6 +731,7 @@ export default function Library() {
   }
 
   function seek(seconds: number) {
+    endFade();
     if (youtube) {
       yt.seek(web, seconds);
       setYtStatus((s) => ({ ...s, t: seconds })); // show the new spot at once
@@ -528,6 +739,7 @@ export default function Library() {
   }
 
   function toggle() {
+    endFade();
     if (youtube) {
       if (ytStatus.playing) yt.pause(web);
       else yt.play(web);
@@ -593,6 +805,53 @@ export default function Library() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [youtube, ytStatus.playing, ytStatus.t]);
 
+  // ---- Fading between songs ----
+  // The ending song goes on in a second player that fades out, while the app's player starts the next one
+  // quietly and fades it in. Only inside the player's run, where the next song is on the phone and starts at once.
+  const tail = useRef<{ side: AudioPlayer; key: string } | null>(null); // the ending song, loaded a few seconds early
+  const fading = useRef<{ side: AudioPlayer; from: number; ms: number; timer: ReturnType<typeof setInterval> } | null>(null);
+  function stepFade() {
+    const f = fading.current;
+    if (!f) return;
+    const t = Math.min(1, (Date.now() - f.from) / f.ms);
+    player.volume = t;
+    f.side.volume = 1 - t;
+    if (t >= 1) endFade();
+  }
+  function endFade() {
+    const f = fading.current;
+    fading.current = null;
+    if (f) {
+      clearInterval(f.timer);
+      f.side.remove();
+    }
+    tail.current?.side.remove();
+    tail.current = null;
+    if (f) player.volume = 1;
+  }
+  const fadeLeft =
+    settings.fade && native && status.playing && repeat !== 'single' && status.currentIndex + 1 < queue.length && status.duration > settings.fade * 2 + 5
+      ? status.duration - status.currentTime
+      : Infinity;
+  useEffect(() => {
+    stepFade(); // also here: timers may slow down with the screen off, the player's updates don't
+    const s = queue[status.currentIndex];
+    if (fading.current || !s || fadeLeft > settings.fade + 4) return;
+    if (tail.current?.key !== s.id) {
+      tail.current?.side.remove();
+      tail.current = { side: createAudioPlayer({ uri: s.uri, headers: s.headers }, { updateInterval: 1000 }), key: s.id };
+    }
+    if (fadeLeft > settings.fade) return;
+    const side = tail.current.side;
+    tail.current = null;
+    side.seekTo(status.currentTime);
+    side.play();
+    player.volume = 0;
+    player.next();
+    fading.current = { side, from: Date.now(), ms: settings.fade * 1000, timer: setInterval(stepFade, 100) };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status.currentTime, status.currentIndex, fadeLeft === Infinity]);
+
   // The sleep timer: checked as the song plays, which keeps working with the screen off.
   useEffect(() => {
     if (!sleep) return;
@@ -657,7 +916,7 @@ export default function Library() {
     previous,
     seek,
     shuffle,
-    onShuffle: () => setShuffle(!shuffle),
+    onShuffle: toggleShuffle,
     repeatLabel: REPEAT_LABEL[repeat],
     repeatOn: repeat !== 'none',
     onRepeat: () => setRepeat(REPEAT[(REPEAT.indexOf(repeat) + 1) % REPEAT.length]),
@@ -667,6 +926,7 @@ export default function Library() {
     },
     saved: !!nowItem && isSaved(saved.songs, nowItem),
     onSave: () => nowItem && toggleSong(nowItem),
+    onShare: () => setShareFor(nowItem ?? null),
     sleepLabel: sleep?.label ?? 'Sleep',
     onSleep: cycleSleep,
     onQueue: () => setUpNextOpen(true),
@@ -678,19 +938,6 @@ export default function Library() {
   const videoStyle = slot
     ? { position: 'absolute' as const, left: slot.x - origin.x, top: slot.y - origin.y, width: slot.width, height: slot.height, borderRadius: open ? 12 : 6, overflow: 'hidden' as const }
     : styles.hiddenVideo;
-
-  const chip = (p: View_) => (
-    <Pressable
-      key={p.key}
-      onPress={() => {
-        setSelected(p.key);
-        setReorder(false);
-      }}
-      style={[styles.chip, p.key === view?.key && styles.chipOn, !!p.mine && styles.mineChip]}>
-      {!!p.mine && <Art name={p.name} cover={p.cover} mine size={22} />}
-      <Text style={styles.text}>{p.name}</Text>
-    </Pressable>
-  );
 
   if (allowed === false) {
     return (
@@ -709,19 +956,31 @@ export default function Library() {
       style={styles.root}
       onLayout={() => rootRef.current?.measureInWindow((x, y) => setOrigin({ x, y }))}>
     <SafeAreaView style={styles.screen} edges={['top', 'left', 'right']}>
-      <Text style={styles.title}>{section === 'home' ? 'Home' : section === 'search' ? 'Search' : 'Library'}</Text>
-      <UpdateBar />
+      {section !== 'library' && (
+        <View style={styles.titleRow}>
+          <Text style={[styles.title, styles.grow]}>{section === 'home' ? 'Home' : 'Search'}</Text>
+          {section === 'home' && (
+            <Pressable onPress={() => setSettingsOpen(true)} style={styles.iconBtn} accessibilityRole="button" accessibilityLabel="Settings">
+              <SymbolView name={{ ios: 'gearshape', android: 'settings', web: 'settings' }} size={24} tintColor={C.text} />
+            </Pressable>
+          )}
+        </View>
+      )}
+      <UpdateBar playing={status.playing || ytStatus.playing} />
 
       {section === 'search' && (
         <View style={styles.chipRow}>
-          {([false, true] as const).map((artists) => (
+          {(['Songs', 'Videos', 'Artists'] as const).map((f) => (
             <Pressable
-              key={String(artists)}
-              onPress={() => setFindArtists(artists)}
-              style={[styles.chip, findArtists === artists && styles.chipOn]}
+              key={f}
+              onPress={() => {
+                setFind(f);
+                if (f !== 'Artists' && f !== find && query.trim()) runSearch(query.trim(), f === 'Songs'); // the same search, filtered
+              }}
+              style={[styles.chip, find === f && styles.chipOn]}
               accessibilityRole="tab"
-              accessibilityState={{ selected: findArtists === artists }}>
-              <Text style={styles.text}>{artists ? 'Artists' : 'Songs'}</Text>
+              accessibilityState={{ selected: find === f }}>
+              <Text style={styles.text}>{f}</Text>
             </Pressable>
           ))}
         </View>
@@ -734,7 +993,7 @@ export default function Library() {
             value={query}
             onChangeText={setQuery}
             onFocus={() => setQuery('')} // opening the bar starts a new search
-            onSubmitEditing={runSearch}
+            onSubmitEditing={() => runSearch()}
             placeholder="Search songs on YouTube"
             placeholderTextColor={C.muted}
             returnKeyType="search"
@@ -762,11 +1021,10 @@ export default function Library() {
           thumbOf={thumbOf}
           onPlay={playItems}
           onRecap={() => setRecapOpen(true)}
-          onOpen={(key) => {
-            setSelected(key);
-            setReorder(false);
-            setSection('library');
-          }}
+          onSend={sendAll}
+          onReceive={receive}
+          onSpotify={() => setSpotifyOpen(true)}
+          onOpen={(key) => openList(key, 'home')}
         />
       ) : section === 'search' && findArtists ? (
         <Artists
@@ -781,11 +1039,45 @@ export default function Library() {
           status={trackStatus}
           playing={nowItem?.kind === 'track' ? trackKey(nowItem.t) : null}
           onPlay={(tracks, i) => playItems(tracks.map((t) => ({ kind: 'track', t })), i)}
-          onMore={(t) => setAddFor({ kind: 'track', t })}
+          onMore={(t) => setAddFor([{ kind: 'track', t }])}
           onDownload={saveAlbum}
         />
       ) : section === 'search' && !results ? (
-        <Text style={[styles.muted, styles.empty]}>Find any song and play it right away.</Text>
+        settings.searches.length ? (
+          <FlatList
+            data={settings.searches}
+            keyExtractor={(q) => q}
+            keyboardShouldPersistTaps="handled"
+            ListHeaderComponent={
+              <View style={styles.recentHead}>
+                <Text style={[styles.label, styles.grow]}>Recent searches</Text>
+                <Pressable onPress={() => changeSettings({ ...settings, searches: [] })} hitSlop={8} accessibilityRole="button">
+                  <Text style={styles.muted}>Clear</Text>
+                </Pressable>
+              </View>
+            }
+            renderItem={({ item: q }) => (
+              <Pressable
+                onPress={() => {
+                  setQuery(q);
+                  runSearch(q);
+                }}
+                style={styles.row}
+                accessibilityLabel={`Search for ${q} again`}>
+                <SymbolView name={{ ios: 'clock', android: 'history', web: 'history' }} size={20} tintColor={C.muted} />
+                <Text style={[styles.text, styles.grow]} numberOfLines={1}>{q}</Text>
+                <Pressable
+                  onPress={() => changeSettings({ ...settings, searches: settings.searches.filter((x) => x !== q) })}
+                  hitSlop={8}
+                  accessibilityLabel={`Remove ${q} from recent searches`}>
+                  <Text style={styles.muted}>✕</Text>
+                </Pressable>
+              </Pressable>
+            )}
+          />
+        ) : (
+          <Text style={[styles.muted, styles.empty]}>Find any song and play it right away.</Text>
+        )
       ) : section === 'search' && results ? (
         <FlatList
           data={results}
@@ -793,7 +1085,7 @@ export default function Library() {
           ListHeaderComponent={
             band ? (
               <Pressable onPress={() => openRequest({ name: band.name })} style={styles.row} accessibilityLabel={`Open ${band.name}, artist`}>
-                <Art name={band.name} cover={band.cover} mine size={56} />
+                <Art name={band.name} cover={band.cover} mine round size={56} />
                 <View style={styles.grow}>
                   <Text style={styles.text} numberOfLines={1}>{band.name}</Text>
                   <Text style={styles.muted} numberOfLines={1}>{`Artist · ${band.about}`}</Text>
@@ -808,7 +1100,7 @@ export default function Library() {
           renderItem={({ item }) => (
             <Pressable
               onPress={() => playItems(results.map((r) => ({ kind: 'online', r })), results.indexOf(item))}
-              onLongPress={() => setAddFor({ kind: 'online', r: item })}
+              onLongPress={() => setAddFor([{ kind: 'online', r: item }])}
               style={[styles.row, nowKey === `yt:${item.id}` && styles.rowOn]}>
               <Image source={{ uri: `https://i.ytimg.com/vi/${item.id}/mqdefault.jpg` }} style={styles.rowThumb} contentFit="cover" />
               <View style={styles.grow}>
@@ -827,116 +1119,131 @@ export default function Library() {
             </Pressable>
           )}
         />
+      ) : !view ? (
+        <LibraryList
+          views={views}
+          saved={saved}
+          filter={filter}
+          onFilter={setFilter}
+          onOpen={(key) => openList(key, 'library')}
+          onSaved={openSaved}
+          onNew={() => setSheet({ editing: null })}
+        />
       ) : (
         <>
-          <View style={styles.chipBar}>
-            {/* These two stay put; the rest scrolls beside them. */}
-            <Pressable onPress={() => setSheet({ editing: null })} style={[styles.chip, styles.newChip]} accessibilityLabel="New playlist">
-              <Text style={styles.text}>＋ New</Text>
-            </Pressable>
-            {chip(views[0])}
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.grow} contentContainerStyle={styles.chips}>
-              {([['saved:albums', 'Albums'], ['saved:artists', 'Artists']] as const).map(([key, name]) => (
-                <Pressable
-                  key={key}
-                  onPress={() => setSelected(key)}
-                  style={[styles.chip, selected === key && styles.chipOn]}
-                  accessibilityLabel={`Saved ${name.toLowerCase()}`}>
-                  <Text style={styles.text}>{name}</Text>
-                </Pressable>
-              ))}
-              {views.slice(1).map(chip)}
-            </ScrollView>
-          </View>
-
-          {view && (
-            <View style={styles.header}>
-              <Pressable
-                disabled={!view.mine}
-                onPress={() => setSheet({ editing: view.mine ?? null })}
-                accessibilityLabel="Edit name and picture">
-                <Art name={view.name} cover={view.cover} mine={!!view.mine || view.kind === 'SAVED'} size={84} />
+          {picking ? (
+            <View style={styles.pickBar}>
+              <Pressable onPress={() => setPicking(null)} style={styles.iconBtn} accessibilityRole="button" accessibilityLabel="Stop picking">
+                <Text style={styles.label}>✕</Text>
               </Pressable>
-              <View style={styles.grow}>
-                <Text style={styles.kind}>{view.kind}</Text>
-                <Text style={styles.listName} numberOfLines={2}>{view.name}</Text>
-                <Text style={styles.muted}>{summary(rows.map(itemDuration))}</Text>
-                <View style={styles.headerButtons}>
-                  <Pressable onPress={() => playList(false)} style={[styles.pill, styles.pillAccent]} disabled={!rows.length}>
-                    <Text style={styles.pillText}>▶  Play</Text>
-                  </Pressable>
-                  <Pressable onPress={() => playList(true)} style={styles.pill} disabled={!rows.length}>
-                    <Text style={styles.pillText}>⤨  Shuffle</Text>
-                  </Pressable>
+              <Text style={[styles.label, styles.grow]}>{picking.size} picked</Text>
+              <Pressable
+                onPress={() => setPicking(picking.size === rows.length ? null : new Set(rows.map((_, k) => k)))}
+                style={styles.chip}
+                accessibilityRole="button">
+                <Text style={styles.text}>{picking.size === rows.length ? 'None' : 'All'}</Text>
+              </Pressable>
+              <Pressable onPress={() => setAddFor(rows.filter((_, k) => picking.has(k)))} style={[styles.chip, styles.chipOn]} accessibilityRole="button">
+                <Text style={styles.text}>Add to…</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <Pressable onPress={closeList} style={styles.iconBtn} accessibilityRole="button" accessibilityLabel="Back">
+              <SymbolView name={{ ios: 'chevron.left', android: 'arrow_back', web: 'arrow_back' }} size={26} tintColor={C.text} />
+            </Pressable>
+          )}
+          <FlatList
+            data={rows}
+            keyExtractor={(it, i) => `${i}:${itemKey(it)}`}
+            refreshing={loading}
+            onRefresh={refresh}
+            ListHeaderComponent={
+              <View style={styles.header}>
+                <Pressable
+                  disabled={!view.mine}
+                  onPress={() => setSheet({ editing: view.mine ?? null })}
+                  style={styles.cover}
+                  accessibilityLabel="Edit name and picture">
+                  <Art name={view.name} cover={view.cover} mine={!!view.mine} size={190} />
+                </Pressable>
+                <Text style={styles.listName} numberOfLines={2} accessibilityRole="header">{view.name}</Text>
+                <View style={styles.headerRow}>
+                  <Text style={[styles.muted, styles.grow]}>
+                    {saving?.key === view.key ? `Downloading ${saving.done + 1} of ${saving.total}…` : summary(rows.map(itemDuration))}
+                  </Text>
+                  {rows.some((i) => i.kind !== 'song') && (
+                    <Pressable onPress={() => saveList(view.key, rows)} style={styles.iconBtn} accessibilityRole="button" accessibilityLabel="Download all to the phone">
+                      <SymbolView name={{ ios: 'arrow.down.circle', android: 'download', web: 'download' }} size={24} tintColor={saving?.key === view.key ? C.accent : C.muted} />
+                    </Pressable>
+                  )}
                   {!!view.mine && (
-                    <Pressable onPress={() => setSheet({ editing: view.mine ?? null })} style={styles.pill} accessibilityLabel="Edit playlist">
-                      <Text style={styles.pillText}>✎</Text>
+                    <Pressable onPress={() => setSheet({ editing: view.mine ?? null })} style={styles.iconBtn} accessibilityRole="button" accessibilityLabel="Edit playlist">
+                      <SymbolView name={{ ios: 'pencil', android: 'edit', web: 'edit' }} size={22} tintColor={C.muted} />
+                    </Pressable>
+                  )}
+                  {!!view.mine && (
+                    <Pressable onPress={() => setAddingSongs(true)} style={styles.iconBtn} accessibilityRole="button" accessibilityLabel="Add songs">
+                      <SymbolView name={{ ios: 'plus', android: 'add', web: 'add' }} size={26} tintColor={C.muted} />
+                    </Pressable>
+                  )}
+                  {!!rows.length && (
+                    <Pressable onPress={() => shareList(view.name, rows)} style={styles.iconBtn} accessibilityRole="button" accessibilityLabel="Share this playlist">
+                      <SymbolView name={{ ios: 'square.and.arrow.up', android: 'share', web: 'share' }} size={22} tintColor={C.muted} />
                     </Pressable>
                   )}
                   {!!view.mine && rows.length > 1 && (
                     <Pressable
                       onPress={() => setReorder(!reorder)}
-                      style={[styles.pill, reorder && styles.pillAccent]}
+                      style={styles.iconBtn}
+                      accessibilityRole="button"
                       accessibilityLabel="Change the order"
                       accessibilityState={{ selected: reorder }}>
-                      <Text style={styles.pillText}>⇅</Text>
+                      <SymbolView name={{ ios: 'arrow.up.arrow.down', android: 'swap_vert', web: 'swap_vert' }} size={24} tintColor={reorder ? C.accent : C.muted} />
                     </Pressable>
                   )}
+                  <Pressable onPress={() => playList(true)} style={[styles.iconBtn, !rows.length && styles.dim]} disabled={!rows.length} accessibilityRole="button" accessibilityLabel="Shuffle play">
+                    <SymbolView name={{ ios: 'shuffle', android: 'shuffle', web: 'shuffle' }} size={26} tintColor={C.text} />
+                  </Pressable>
+                  <Pressable onPress={() => playList(false)} style={[styles.play, !rows.length && styles.dim]} disabled={!rows.length} accessibilityRole="button" accessibilityLabel="Play">
+                    <SymbolView name={{ ios: 'play.fill', android: 'play_arrow', web: 'play_arrow' }} size={34} tintColor="#fff" />
+                  </Pressable>
                 </View>
               </View>
-            </View>
-          )}
-
-          {savedRows ? (
-            <FlatList
-              data={savedRows}
-              keyExtractor={(x) => `${x.id}`}
-              ListEmptyComponent={
-                <Text style={[styles.muted, styles.empty]}>
-                  {selected === 'saved:albums' ? 'No saved albums yet.\n\nOpen an album' : 'No saved artists yet.\n\nOpen an artist'} in Search and tap ＋ Save.
-                </Text>
-              }
-              renderItem={({ item }) => (
-                <Pressable onPress={() => openSaved(item.open)} style={styles.row} accessibilityLabel={`Open ${item.name}`}>
-                  <Art name={item.name} cover={item.cover} mine size={56} />
-                  <View style={styles.grow}>
-                    <Text style={styles.text} numberOfLines={1}>{item.name}</Text>
-                    <Text style={styles.muted} numberOfLines={1}>{item.sub}</Text>
-                  </View>
-                </Pressable>
-              )}
-            />
-          ) : (
-            <FlatList
-              data={rows}
-              keyExtractor={(it, i) => `${i}:${itemKey(it)}`}
-              refreshing={loading}
-              onRefresh={refresh}
-              ListEmptyComponent={
-                <Text style={[styles.muted, styles.empty]}>
-                  {loading
-                    ? 'Looking for music…'
-                    : view?.mine
-                      ? 'Nothing here yet.\n\nPress and hold any song, search result or album song to add it.'
-                      : view?.kind === 'HISTORY'
-                        ? 'Songs you play show up here.'
-                        : view?.kind === 'SAVED'
-                          ? 'No saved songs yet.\n\nTap ＋ next to a song in Search, or press and hold any song.'
-                          : 'No music found. Pull down to look again.'}
-                </Text>
-              }
-              renderItem={({ item, index: j }) => (
+            }
+            ListEmptyComponent={
+              <Text style={[styles.muted, styles.empty]}>
+                {loading
+                  ? 'Looking for music…'
+                  : view.mine
+                    ? 'Nothing here yet.\n\nTap ＋ above to pick songs from Saved songs and your other lists.'
+                    : view.kind === 'HISTORY'
+                      ? 'Songs you play show up here.'
+                      : view.kind === 'SAVED'
+                        ? 'No saved songs yet.\n\nTap ＋ next to a song in Search, or press and hold any song.'
+                        : 'No music found. Pull down to look again.'}
+              </Text>
+            }
+            renderItem={({ item, index: j }) => {
+              const picture = thumbOf(item);
+              return (
                 <Pressable
-                  onPress={() => playItems(makeQueue(rows, j, shuffle), shuffle ? 0 : j)}
-                  onLongPress={() => setAddFor(item)}
-                  style={[styles.row, itemKey(item) === nowKey && styles.rowOn]}>
+                  onPress={() => {
+                    if (picking) return pickRow(j);
+                    playItems(rows, j);
+                  }}
+                  onLongPress={() => pickRow(j)}
+                  style={[styles.row, styles.songRow, itemKey(item) === nowKey && styles.rowOn]}>
+                  {picture ? <Image source={{ uri: picture }} style={styles.songArt} contentFit="cover" /> : <Art name={itemTitle(item)} mine size={48} />}
                   <View style={styles.grow}>
                     <Text style={styles.text} numberOfLines={1}>{itemTitle(item)}</Text>
-                    {item.kind !== 'song' && (
-                      <Text style={styles.muted} numberOfLines={1}>{`${cleanArtist(itemArtist(item))} · online`}</Text>
-                    )}
+                    <Text style={styles.muted} numberOfLines={1}>
+                      {[cleanArtist(itemArtist(item)), formatTime(itemDuration(item)), item.kind !== 'song' && 'online'].filter(Boolean).join(' · ')}
+                    </Text>
                   </View>
-                  {reorder ? (
+                  {view.kind === 'SAVED' && <SaveMark title={itemTitle(item)} on onPress={() => toggleSong(item)} />}
+                  {picking ? (
+                    <Tick on={picking.has(j)} />
+                  ) : reorder ? (
                     <View style={styles.moves}>
                       <Pressable onPress={() => move(j, -1)} disabled={j === 0} hitSlop={6} style={styles.moveBtn} accessibilityLabel={`Move ${itemTitle(item)} up`}>
                         <Text style={[styles.text, j === 0 && styles.dim]}>↑</Text>
@@ -946,13 +1253,14 @@ export default function Library() {
                       </Pressable>
                     </View>
                   ) : (
-                    <Text style={styles.muted}>{formatTime(itemDuration(item))}</Text>
+                    <Pressable onPress={() => setAddFor([item])} style={styles.more} accessibilityRole="button" accessibilityLabel={`More for ${itemTitle(item)}`}>
+                      <SymbolView name={{ ios: 'ellipsis', android: 'more_vert', web: 'more_vert' }} size={22} tintColor={C.muted} />
+                    </Pressable>
                   )}
-                  {view?.kind === 'SAVED' && <SaveMark title={itemTitle(item)} on onPress={() => toggleSong(item)} />}
                 </Pressable>
-              )}
-            />
-          )}
+              );
+            }}
+          />
         </>
       )}
 
@@ -964,7 +1272,16 @@ export default function Library() {
           onVideoRect={(r) => setSlots((x) => ({ ...x, mini: r }))}
         />
       )}
-      <TabBar section={section} onChange={setSection} />
+      <TabBar
+        section={section}
+        onChange={(to) => {
+          if (to === 'library') {
+            listFrom.current = 'library';
+            if (section === 'library') setSelected(null); // a second tap goes back to the whole Library
+          }
+          setSection(to);
+        }}
+      />
 
       {sheet && (
         <PlaylistSheet
@@ -977,20 +1294,30 @@ export default function Library() {
       )}
       {addFor && (
         <AddSheet
-          title={itemTitle(addFor)}
-          saved={isSaved(saved.songs, addFor)}
+          title={addFor.length === 1 ? itemTitle(addFor[0]) : `${addFor.length} songs`}
+          saved={addFor.every((i) => isSaved(saved.songs, i))}
           onSave={() => {
-            toggleSong(addFor);
+            toggleSongs(addFor);
             setAddFor(null);
+            setPicking(null);
           }}
           mine={mine}
-          inMine={section === 'library' && !!view?.mine?.ids.includes(itemKey(addFor))}
+          inMine={section === 'library' && addFor.every((i) => !!view?.mine?.ids.includes(itemKey(i)))}
           onPlayNext={() => enqueue(addFor, true)}
           onQueue={() => enqueue(addFor, false)}
+          onShare={
+            addFor.length === 1
+              ? () => {
+                  setShareFor(addFor[0]);
+                  setAddFor(null);
+                }
+              : undefined
+          }
           onAdd={(p) => addTo(p, addFor)}
           onNew={() => {
-            setSheet({ editing: null, item: addFor });
+            setSheet({ editing: null, items: addFor });
             setAddFor(null);
+            setPicking(null);
           }}
           onRemove={() => removeFromCurrent(addFor)}
           onClose={() => setAddFor(null)}
@@ -1009,6 +1336,42 @@ export default function Library() {
         />
       )}
       {recapOpen && <Recap onClose={() => setRecapOpen(false)} />}
+      {addingSongs && view?.mine && (
+        <PickSongs
+          into={view.name}
+          // Saved songs first: that is where liked songs wait to go into a playlist
+          sources={[...views.filter((v) => v.kind === 'SAVED'), ...views.filter((v) => v.kind !== 'SAVED' && v.key !== view.key)]}
+          have={view.mine.ids}
+          thumbOf={thumbOf}
+          onAdd={(list) => {
+            if (view.mine) addTo(view.mine, list);
+            setAddingSongs(false);
+          }}
+          onClose={() => setAddingSongs(false)}
+        />
+      )}
+      {exportOpen && (
+        <ExportifyScreen
+          onFile={(name, text) => {
+            try {
+              bringFile(text, name);
+              setExportOpen(false);
+            } catch (e) {
+              Alert.alert('Could not bring in the playlist', e instanceof Error ? e.message : String(e));
+            }
+          }}
+          onBrowser={inBrowser}
+          onClose={() => setExportOpen(false)}
+        />
+      )}
+      {spotifyOpen && <SpotifySheet onBring={bringSpotify} onWhole={getWhole} onClose={() => setSpotifyOpen(false)} />}
+      {shareFor && (
+        <ShareSheet
+          song={{ title: itemTitle(shareFor), artist: cleanArtist(itemArtist(shareFor)), id: resultOf(shareFor)?.id, cover: thumbOf(shareFor) }}
+          onClose={() => setShareFor(null)}
+        />
+      )}
+      {settingsOpen && <SettingsSheet s={settings} onChange={changeSettings} onClose={() => setSettingsOpen(false)} />}
       {open && playingNow && (
         <NowPlaying
           p={playingNow}
@@ -1035,6 +1398,10 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: C.bg },
   hiddenVideo: { position: 'absolute', left: 0, top: 0, width: 1, height: 1, opacity: 0 },
   center: { alignItems: 'center', justifyContent: 'center', gap: 16, padding: 24 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', paddingRight: 8 },
+  recentHead: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: 4 },
+  label: { color: C.text, fontSize: 17, fontWeight: '700' },
+  pickBar: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingRight: 16 },
   title: { color: C.text, fontSize: 28, fontWeight: '800', paddingHorizontal: 16, paddingTop: 14, paddingBottom: 12 },
   chipRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingBottom: 12 },
   clear: { paddingHorizontal: 6 },
@@ -1045,19 +1412,17 @@ const styles = StyleSheet.create({
   grow: { flex: 1, gap: 2 },
   searchRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingBottom: 12 },
   search: { flex: 1, backgroundColor: C.surface, color: C.text, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 10, fontSize: 15 },
-  chipBar: { flexDirection: 'row', gap: 8, paddingLeft: 16, paddingBottom: 12 },
-  chips: { gap: 8, paddingRight: 16 },
   chip: { backgroundColor: C.surface, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 8 },
   chipOn: { backgroundColor: C.accent },
-  newChip: { borderWidth: 1, borderColor: C.track, backgroundColor: C.bg },
-  mineChip: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 5 },
-  header: { flexDirection: 'row', gap: 16, paddingHorizontal: 16, paddingBottom: 14, alignItems: 'center' },
-  kind: { color: C.muted, fontSize: 11, fontWeight: '600', letterSpacing: 1 },
-  listName: { color: C.text, fontSize: 22, fontWeight: '700' },
-  headerButtons: { flexDirection: 'row', gap: 8, marginTop: 10 },
-  pill: { backgroundColor: C.hover, borderRadius: 18, paddingHorizontal: 14, paddingVertical: 8 },
-  pillAccent: { backgroundColor: C.accent },
-  pillText: { color: C.text, fontSize: 14, fontWeight: '600' },
+  header: { paddingHorizontal: 16, paddingBottom: 8, gap: 4 },
+  cover: { alignSelf: 'center', marginBottom: 14 },
+  listName: { color: C.text, fontSize: 24, fontWeight: '800' },
+  headerRow: { flexDirection: 'row', alignItems: 'center' },
+  iconBtn: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+  play: { width: 56, height: 56, borderRadius: 28, marginLeft: 4, alignItems: 'center', justifyContent: 'center', backgroundColor: C.accent },
+  songRow: { paddingVertical: 8, paddingRight: 4 },
+  songArt: { width: 48, height: 48, borderRadius: 4, backgroundColor: C.surface },
+  more: { width: 44, height: 48, alignItems: 'center', justifyContent: 'center' },
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 14 },
   rowOn: { backgroundColor: C.surface },
   rowThumb: { width: 56, height: 42, borderRadius: 4, backgroundColor: '#000' },
