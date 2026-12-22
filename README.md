@@ -6,7 +6,7 @@ Website: https://unidown.pages.dev
 
 [![Download UniDown for Windows](https://img.shields.io/badge/Download-UniDown_for_Windows-7C5CFF?style=for-the-badge)](https://github.com/Giosho/UniDown/releases/latest/download/UniDown-Setup.exe)
 [![Download UniPlayer for Windows](https://img.shields.io/badge/Download-UniPlayer_for_Windows-1A9E4B?style=for-the-badge)](https://github.com/Giosho/UniDown/releases/download/uniplayer-v0.3.3/UniPlayer-Setup.exe)
-[![Download UniPlayer for Android](https://img.shields.io/badge/Download-UniPlayer_for_Android-1A9E4B?style=for-the-badge)](https://github.com/Giosho/UniDown/releases/download/android-v0.17.1/UniPlayer-0.17.1.apk)
+[![Download UniPlayer for Android](https://img.shields.io/badge/Download-UniPlayer_for_Android-1A9E4B?style=for-the-badge)](https://github.com/Giosho/UniDown/releases/download/android-v0.18.0/UniPlayer-0.18.0.apk)
 
 ## Download
 
@@ -30,7 +30,7 @@ UniPlayer is a free music player from the same repository: your music folder and
 | Windows, portable: no install, unzip and run | [UniPlayer-Portable.zip](https://github.com/Giosho/UniDown/releases/download/uniplayer-v0.3.3/UniPlayer-Portable.zip) |
 | Linux PCs (64-bit) | [UniPlayer-0.3.3-linux-x64.tar.gz](https://github.com/Giosho/UniDown/releases/download/uniplayer-v0.3.3/UniPlayer-0.3.3-linux-x64.tar.gz) |
 | Linux phones and ARM computers (PinePhone, Librem 5, Raspberry Pi 4/5) | [UniPlayer-0.3.3-linux-arm64.tar.gz](https://github.com/Giosho/UniDown/releases/download/uniplayer-v0.3.3/UniPlayer-0.3.3-linux-arm64.tar.gz) |
-| Android | [UniPlayer-0.17.1.apk](https://github.com/Giosho/UniDown/releases/download/android-v0.17.1/UniPlayer-0.17.1.apk) |
+| Android | [UniPlayer-0.18.0.apk](https://github.com/Giosho/UniDown/releases/download/android-v0.18.0/UniPlayer-0.18.0.apk) |
 
 On Linux, install VLC first (`sudo apt install vlc` on Ubuntu, Debian and Mobian), unpack the file, then run `sh UniPlayer/install.sh` to add UniPlayer to your app list. On Android, allow installing apps from your browser when asked. The Windows installer is not code-signed yet either, so expect the same SmartScreen warning as UniDown's. Older versions: [all UniPlayer releases](https://github.com/Giosho/UniDown/releases?q=uniplayer&expanded=true).
 

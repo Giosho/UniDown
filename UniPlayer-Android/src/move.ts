@@ -74,7 +74,7 @@ type Any = any;
 const list = (x: Any): Any[] => (Array.isArray(x) ? x : []);
 const str = (x: Any): string => (typeof x === 'string' ? x : '');
 const num = (x: Any): number => (Number.isFinite(x) && x > 0 ? x : 0);
-const idOk = (x: Any) => Number.isFinite(x) || (typeof x === 'string' && /^[\w-]{1,64}$/.test(x));
+const idOk = (x: Any) => Number.isFinite(x) || (typeof x === 'string' && /^[\w:-]{1,64}$/.test(x));
 const picture = (x: Any) => (/^https:\/\//.test(str(x)) ? x : '');
 const artist = (a: Any): Artist[] => (idOk(a?.id) && str(a.name) ? [{ id: a.id, name: a.name, about: str(a.about), cover: picture(a.cover) }] : []);
 const join = <T extends Parameters<typeof isSaved>[1]>(have: T[], add: T[]) => add.reduce((all, x) => (isSaved(all, x) ? all : [...all, x]), have);

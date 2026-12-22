@@ -2,12 +2,13 @@
 import { getJson, getText } from '@/net';
 import type { Result } from '@/online';
 
-// An id that is text is YouTube's, for what only YouTube has (accounts.ts); Apple's are numbers.
+// An id that is text is YouTube's, for what only YouTube has (accounts.ts), or "deezer:" and Deezer's; Apple's are numbers.
 export type Artist = { id: number | string; name: string; about: string; cover: string };
 export type Album = { id: number | string; name: string; year: string; cover: string };
 export type Track = { number: number; title: string; artist: string; duration: number; video?: Result }; // video: already known
 
 const API = 'https://itunes.apple.com';
+const DEEZER = 'https://api.deezer.com';
 const simple = (s = '') => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 export const sameName = (a: string, b: string) => simple(a) === simple(b);
 
@@ -61,9 +62,37 @@ export function parsePicture(page: string): string {
 export const artistIn = (artists: Artist[], query: string, found: Result[]) =>
   artists.find((a) => sameName(a.name, query)) ?? artists.find((a) => found.slice(0, 5).some((r) => sameName(cleanArtist(r.artist), a.name)));
 
-/** An artist's albums, newest first. */
-export async function albumsOf(artistId: number): Promise<Album[]> {
-  return parseAlbums(await getJson(`${API}/lookup?entity=album&limit=200&id=${artistId}`));
+/** An artist's albums, newest first: Apple's, and those only Deezer has. */
+export async function albumsOf(artistId: number, name: string): Promise<Album[]> {
+  const deezer = onDeezer(name).catch((): Album[][] => []);
+  const albums = parseAlbums(await getJson(`${API}/lookup?entity=album&limit=200&id=${artistId}`));
+  const late = new Promise<Album[][]>((done) => setTimeout(done, 4000, [])); // Apple's alone will do
+  return withMissing(albums, await Promise.race([deezer, late]));
+}
+
+/** The albums of each artist on Deezer called this. */
+async function onDeezer(name: string): Promise<Album[][]> {
+  const found = await getJson(`${DEEZER}/search/artist?limit=10&q=${encodeURIComponent(name)}`);
+  const same = (found.data ?? []).filter((a: Row) => sameName(String(a.name), name)).slice(0, 5);
+  return Promise.all(same.map(async (a: Row) => parseDeezer(await getJson(`${DEEZER}/artist/${a.id}/albums?limit=200`))));
+}
+
+export const parseDeezer = (json: { data?: Row[] }): Album[] =>
+  (json.data ?? []).map((r) => ({ id: `deezer:${r.id}`, name: String(r.title ?? ''), year: String(r.release_date ?? '').slice(0, 4), cover: String(r.cover_big ?? '') }));
+
+/** Apple's albums and what they lack from the Deezer artist who is the same one: at least half of that artist's albums are here too. */
+export function withMissing(albums: Album[], others: Album[][]): Album[] {
+  const bare = (a: Album) => simple(a.name.replace(/\s*[([].*?[)\]]| - (Single|EP)$/g, '')) || simple(a.name);
+  const have = new Set(albums.map(bare));
+  const shared = (list: Album[]) => list.filter((a) => have.has(bare(a))).length;
+  const [same] = others.filter((list) => list.length > 0 && shared(list) * 2 >= list.length).sort((a, b) => shared(b) - shared(a));
+  const missing = (same ?? []).filter((a) => !have.has(bare(a)) && !!have.add(bare(a)));
+  return [...albums, ...missing].sort((a, b) => b.year.localeCompare(a.year));
+}
+
+export async function deezerTracks(albumId: string): Promise<Track[]> {
+  const { data = [] } = await getJson(`${DEEZER}/album/${albumId.slice('deezer:'.length)}/tracks?limit=200`);
+  return data.map((r: Row & { artist?: Row }, i: number) => ({ number: i + 1, title: String(r.title ?? ''), artist: String(r.artist?.name ?? ''), duration: Number(r.duration ?? 0) }));
 }
 
 export async function tracksOf(albumId: number): Promise<Track[]> {
@@ -156,6 +185,10 @@ if (__DEV__) {
     ],
   });
   console.assert(albums.length === 2 && albums[0].name === 'New' && albums[1].cover === 'a/300x300bb.jpg', 'parseAlbums');
+  const al = (...names: string[]) => names.map((name, id): Album => ({ id, name, year: '', cover: '' }));
+  const names = (list: Album[]) => list.map((a) => a.name).join();
+  console.assert(names(withMissing(al('Fairview', 'Stolen - Single'), [al('Other', 'Fairview', 'X'), al('Stolen', 'Fairview', 'Fear (Demo)')])) === 'Fairview,Stolen - Single,Fear (Demo)', 'the same artist on Deezer fills in');
+  console.assert(names(withMissing(al('A'), [al('B', 'C')])) === 'A', 'another artist with that name does not');
   const band = (artistId: number, artistName: string) => ({ wrapperType: 'artist', artistId, artistName, primaryGenreName: 'Metal' });
   const record = { wrapperType: 'collection', collectionName: 'Kite', releaseDate: '1994-08-08', artworkUrl100: 'k/100x100bb.jpg' };
   const bands = parseArtists({ results: [band(1, 'Acid Baths'), record, band(2, 'Acid Bath'), record, band(3, 'Acid Bath')] }, 'acid bath');
