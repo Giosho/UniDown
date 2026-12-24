@@ -102,6 +102,11 @@ class YtdlpModule : Module() {
       writeStory(context, File(Uri.parse(out).path!!), cover, tint, title, artist)
     }
 
+    // The same for your year in music.
+    AsyncFunction("makeRecap") { out: String, title: String, minutes: String, about: String, lists: List<List<String>> ->
+      writeRecap(context, File(Uri.parse(out).path!!), title, minutes, about, lists)
+    }
+
     // expo-audio's playlist has no call for these three; they work on the same player, on the main thread like its own.
     // Adds a YouTube link (see StreamSource.kt).
     Function("addStream") { player: SharedRef<ExoPlayer>, url: String, headers: Map<String, String> ->

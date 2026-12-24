@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { nameProblem, tintOf, type MyPlaylist } from '@/playlists';
+import { freeScene, nameProblem, SCENES, tintOf, type MyPlaylist } from '@/playlists';
 import { stepOut } from '@/quiet';
 
 export const C = { bg: '#0D0D0F', surface: '#1A1A20', hover: '#26262E', text: '#F2F2F7', muted: '#9A9AAE', accent: '#7C5CFF', track: '#2E2E38', bad: '#FF7A8A' };
@@ -16,13 +16,22 @@ const PICTURES: Record<string, number> = {
   'Recently played': require('../assets/images/recently-played.png'),
   'Most played': require('../assets/images/most-played.png'),
 };
+// The covers for your playlists, by their names in SCENES.
+const COVERS: Record<string, number> = {
+  'scene:1': require('../assets/images/cover-1.png'),
+  'scene:2': require('../assets/images/cover-2.png'),
+  'scene:3': require('../assets/images/cover-3.png'),
+  'scene:4': require('../assets/images/cover-4.png'),
+  'scene:5': require('../assets/images/cover-5.png'),
+  'scene:6': require('../assets/images/cover-6.png'),
+};
 const FOLDER: number = require('../assets/images/folder.png');
 
-/** A playlist's picture: yours shows its picture or its letter on a colour; a folder shows a folder. An artist's is round. */
+/** A picture: a playlist's, album's or artist's own, or else its letter on a colour; a folder shows a folder. An artist's is round. */
 export function Art({ name, cover, mine, round, size }: { name: string; cover?: string; mine?: boolean; round?: boolean; size: number }) {
   const box = { width: size, height: size, borderRadius: round ? size / 2 : Math.min(8, size / 6) };
   if (!mine) return <Image source={PICTURES[name] ?? FOLDER} style={box} contentFit="cover" />;
-  if (cover) return <Image source={{ uri: cover }} style={box} contentFit="cover" />;
+  if (cover) return <Image source={COVERS[cover] ?? { uri: cover }} style={box} contentFit="cover" />;
   return (
     <View style={[box, styles.center, { backgroundColor: tintOf(name) }]}>
       <Text style={{ color: '#fff', fontWeight: '700', fontSize: size * 0.45 }}>{(name.trim()[0] ?? '♪').toUpperCase()}</Text>
@@ -68,7 +77,8 @@ export function PlaylistSheet({
   onClose: () => void;
 }) {
   const [name, setName] = useState(editing?.name ?? '');
-  const [cover, setCover] = useState(editing?.cover);
+  const [cover, setCover] = useState(editing?.cover ?? freeScene(mine));
+  const own = !SCENES.includes(cover); // a picture of yours, not one of the app's covers
   const problem = nameProblem(name, mine, editing?.name);
 
   async function pick() {
@@ -89,14 +99,27 @@ export function PlaylistSheet({
       <Text style={styles.heading}>{editing ? 'Edit playlist' : 'New playlist'}</Text>
       <View style={styles.center}>
         <Pressable onPress={pick} accessibilityLabel="Choose a picture" style={styles.artBtn}>
-          <Art name={name} cover={cover} mine size={150} />
+          <Art name={name} cover={cover} mine size={120} />
           <View style={styles.badge}>
             <Image source={require('../assets/images/gallery.png')} style={styles.badgeIcon} />
           </View>
         </Pressable>
-        <Pressable onPress={cover ? () => setCover(undefined) : pick} hitSlop={8}>
-          <Text style={styles.link}>{cover ? 'Remove picture' : 'Choose picture'}</Text>
+        <Pressable onPress={own ? () => setCover(freeScene(mine)) : pick} hitSlop={8}>
+          <Text style={styles.link}>{own ? 'Remove picture' : 'Choose picture'}</Text>
         </Pressable>
+      </View>
+      <View style={styles.scenes}>
+        {SCENES.map((s, i) => (
+          <Pressable
+            key={s}
+            onPress={() => setCover(s)}
+            style={[styles.scene, s === cover && styles.sceneOn]}
+            accessibilityRole="button"
+            accessibilityLabel={`Cover ${i + 1}`}
+            accessibilityState={{ selected: s === cover }}>
+            <Image source={COVERS[s]} style={styles.sceneArt} />
+          </Pressable>
+        ))}
       </View>
 
       <Text style={styles.label}>Name</Text>
@@ -232,6 +255,10 @@ const styles = StyleSheet.create({
   handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: C.track, marginVertical: 10 },
   heading: { color: C.text, fontSize: 20, fontWeight: '700', marginBottom: 16 },
   artBtn: { marginBottom: 10 },
+  scenes: { flexDirection: 'row', gap: 6 },
+  scene: { flex: 1, aspectRatio: 1, borderRadius: 10, borderWidth: 2, borderColor: 'transparent', padding: 2 },
+  sceneOn: { borderColor: C.text },
+  sceneArt: { flex: 1, borderRadius: 6 },
   badge: { position: 'absolute', right: -8, bottom: -8, width: 46, height: 46, borderRadius: 23, backgroundColor: C.hover, alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: C.bg },
   badgeIcon: { width: 24, height: 24 },
   link: { color: C.muted, fontSize: 13, textDecorationLine: 'underline', marginBottom: 8 },

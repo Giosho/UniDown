@@ -6,7 +6,7 @@
 
 **UniDown** is a free desktop app that saves audio and video from a link. [More about UniDown](#unidown)
 
-[![Download UniPlayer for Android](https://img.shields.io/badge/Download-UniPlayer_for_Android-7C5CFF?style=for-the-badge)](https://github.com/Giosho/UniDown/releases/download/android-v0.18.0/UniPlayer-0.18.0.apk)
+[![Download UniPlayer for Android](https://img.shields.io/badge/Download-UniPlayer_for_Android-7C5CFF?style=for-the-badge)](https://github.com/Giosho/UniDown/releases/download/android-v0.20.0/UniPlayer-0.20.0.apk)
 [![Download UniPlayer for Windows](https://img.shields.io/badge/Download-UniPlayer_for_Windows-7C5CFF?style=for-the-badge)](https://github.com/Giosho/UniDown/releases/download/uniplayer-v0.3.3/UniPlayer-Setup.exe)
 [![Download UniDown for Windows](https://img.shields.io/badge/Download-UniDown_for_Windows-1A9E4B?style=for-the-badge)](https://github.com/Giosho/UniDown/releases/latest/download/UniDown-Setup.exe)
 
@@ -45,7 +45,7 @@ The phone app has the most, and also:
 | Windows, portable: no install, unzip and run | [UniPlayer-Portable.zip](https://github.com/Giosho/UniDown/releases/download/uniplayer-v0.3.3/UniPlayer-Portable.zip) |
 | Linux PCs (64-bit) | [UniPlayer-0.3.3-linux-x64.tar.gz](https://github.com/Giosho/UniDown/releases/download/uniplayer-v0.3.3/UniPlayer-0.3.3-linux-x64.tar.gz) |
 | Linux phones and ARM computers (PinePhone, Librem 5, Raspberry Pi 4/5) | [UniPlayer-0.3.3-linux-arm64.tar.gz](https://github.com/Giosho/UniDown/releases/download/uniplayer-v0.3.3/UniPlayer-0.3.3-linux-arm64.tar.gz) |
-| Android | [UniPlayer-0.18.0.apk](https://github.com/Giosho/UniDown/releases/download/android-v0.18.0/UniPlayer-0.18.0.apk) |
+| Android | [UniPlayer-0.20.0.apk](https://github.com/Giosho/UniDown/releases/download/android-v0.20.0/UniPlayer-0.20.0.apk) |
 
 
 **Android:** open the file on your phone, and allow your browser to install apps when Android asks. UniPlayer is not on Google Play.

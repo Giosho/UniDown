@@ -14,7 +14,7 @@ import { Artists, trackKey, type Request } from '@/artists';
 import { artistIn, artistsIn, artistsLike, cleanArtist, pictureOf, type Artist, type Track } from '@/discography';
 import { AddSheet, Art, PlaylistSheet, QueueSheet, SaveMark } from '@/playlist-ui';
 import { addMusic, pickMusic, sendMusic } from '@/move';
-import { dropCover, keepCover, loadMine, saveMine, summary, type MyPlaylist } from '@/playlists';
+import { dropCover, keepCover, loadMine, saveMine, summary, withCovers, type MyPlaylist } from '@/playlists';
 import { MiniBar, NowPlaying, type Controls, type Playing } from '@/now-playing';
 import { YouTubeEngine, yt, type WebHandle, type YouTubeStatus } from '@/youtube-player';
 import { afterFailure, findVideo, insertAfter, itemArtist, itemDuration, itemKey, itemTitle, playable, resultOf, runAround, type Item } from '@/queue';
@@ -466,7 +466,8 @@ export default function Library() {
     return () => sub.remove();
   }, [listOpen, picking]);
 
-  function changeMine(next: MyPlaylist[]) {
+  function changeMine(lists: MyPlaylist[]) {
+    const next = withCovers(lists);
     setMine(next);
     saveMine(next);
   }
@@ -1167,10 +1168,10 @@ export default function Library() {
                   <Art name={view.name} cover={view.cover} mine={!!view.mine} size={190} />
                 </Pressable>
                 <Text style={styles.listName} numberOfLines={2} accessibilityRole="header">{view.name}</Text>
+                <Text style={styles.muted}>
+                  {saving?.key === view.key ? `Downloading ${saving.done + 1} of ${saving.total}…` : summary(rows.map(itemDuration))}
+                </Text>
                 <View style={styles.headerRow}>
-                  <Text style={[styles.muted, styles.grow]}>
-                    {saving?.key === view.key ? `Downloading ${saving.done + 1} of ${saving.total}…` : summary(rows.map(itemDuration))}
-                  </Text>
                   {rows.some((i) => i.kind !== 'song') && (
                     <Pressable onPress={() => saveList(view.key, rows)} style={styles.iconBtn} accessibilityRole="button" accessibilityLabel="Download all to the phone">
                       <SymbolView name={{ ios: 'arrow.down.circle', android: 'download', web: 'download' }} size={24} tintColor={saving?.key === view.key ? C.accent : C.muted} />
@@ -1201,6 +1202,7 @@ export default function Library() {
                       <SymbolView name={{ ios: 'arrow.up.arrow.down', android: 'swap_vert', web: 'swap_vert' }} size={24} tintColor={reorder ? C.accent : C.muted} />
                     </Pressable>
                   )}
+                  <View style={styles.grow} />
                   <Pressable onPress={() => playList(true)} style={[styles.iconBtn, !rows.length && styles.dim]} disabled={!rows.length} accessibilityRole="button" accessibilityLabel="Shuffle play">
                     <SymbolView name={{ ios: 'shuffle', android: 'shuffle', web: 'shuffle' }} size={26} tintColor={C.text} />
                   </Pressable>
@@ -1417,8 +1419,8 @@ const styles = StyleSheet.create({
   header: { paddingHorizontal: 16, paddingBottom: 8, gap: 4 },
   cover: { alignSelf: 'center', marginBottom: 14 },
   listName: { color: C.text, fontSize: 24, fontWeight: '800' },
-  headerRow: { flexDirection: 'row', alignItems: 'center' },
-  iconBtn: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+  headerRow: { flexDirection: 'row', alignItems: 'center', marginLeft: -12 }, // the first icon lines up with the name
+  iconBtn: { width: 48, height: 48, flexShrink: 1, alignItems: 'center', justifyContent: 'center' },
   play: { width: 56, height: 56, borderRadius: 28, marginLeft: 4, alignItems: 'center', justifyContent: 'center', backgroundColor: C.accent },
   songRow: { paddingVertical: 8, paddingRight: 4 },
   songArt: { width: 48, height: 48, borderRadius: 4, backgroundColor: C.surface },

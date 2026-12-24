@@ -12,7 +12,7 @@ const covers = () => new Directory(Paths.document, 'covers');
 export function loadMine(): MyPlaylist[] {
   try {
     const f = store();
-    return f.exists ? JSON.parse(f.textSync()) : [];
+    return f.exists ? withCovers(JSON.parse(f.textSync())) : [];
   } catch {
     return []; // a broken file shouldn't stop the app; the next save rewrites it
   }
@@ -24,8 +24,23 @@ export function saveMine(lists: MyPlaylist[]) {
   f.write(JSON.stringify(lists));
 }
 
+/** The app's own playlist covers are kept as "scene:1" to "scene:6" instead of a file. */
+export const SCENES = ['scene:1', 'scene:2', 'scene:3', 'scene:4', 'scene:5', 'scene:6'];
+/** The one your playlists use least, so they don't all look the same. */
+export function freeScene(lists: MyPlaylist[]): string {
+  const used = SCENES.map((s) => lists.filter((p) => p.cover === s).length);
+  return SCENES[used.indexOf(Math.min(...used))];
+}
+/** Every playlist without a picture gets one of the app's covers, and keeps it from then on. */
+export function withCovers(lists: MyPlaylist[]): MyPlaylist[] {
+  const out = [...lists];
+  out.forEach((p, i) => p.cover || (out[i] = { ...p, cover: freeScene(out) }));
+  return out;
+}
+
 /** Copies a picked picture into the app (the picker's copy can be cleaned up). A new name each time, so no stale image cache. */
 export async function keepCover(picked: string): Promise<string> {
+  if (SCENES.includes(picked)) return picked;
   const dir = covers();
   if (!dir.exists) dir.create({ intermediates: true });
   const dest = new File(dir, `${Date.now()}.jpg`);
@@ -35,7 +50,7 @@ export async function keepCover(picked: string): Promise<string> {
 
 export function dropCover(uri?: string) {
   try {
-    if (uri) new File(uri).delete();
+    if (uri && !SCENES.includes(uri)) new File(uri).delete();
   } catch {
     // already gone
   }
@@ -70,6 +85,8 @@ export function summary(durations: number[]): string {
 if (__DEV__) {
   const mine = [{ name: 'Gym', ids: [] }];
   console.assert(nameProblem(' ', mine) !== null, 'empty name');
+  const covered = withCovers([{ name: 'a', ids: [] }, { name: 'b', ids: [], cover: 'scene:1' }, { name: 'c', ids: [], cover: 'file:///c.jpg' }, { name: 'd', ids: [] }]);
+  console.assert(covered.map((p) => p.cover).join() === 'scene:2,scene:1,file:///c.jpg,scene:3', 'covers: free ones only, yours stays');
   console.assert(nameProblem('gym', mine) !== null, 'duplicate name');
   console.assert(nameProblem('GYM', mine, 'Gym') === null, 'own name while editing');
   console.assert(summary([200]) === '1 song · 3 min' && summary(Array(20).fill(250)) === '20 songs · 1 h 23 min', 'summary');

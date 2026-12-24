@@ -17,6 +17,7 @@ const Ytdlp = requireNativeModule<{
   installUpdate(uri: string): Promise<void>;
   shareFile(uri: string, type: string): void;
   makeStory(out: string, cover: string | null, tint: string, title: string, artist: string): Promise<void>;
+  makeRecap(out: string, title: string, minutes: string, about: string, lists: string[][]): Promise<void>;
 }>('Ytdlp');
 
 // channel: the account's id; music: from YouTube Music, whose titles are the song's name alone
@@ -209,6 +210,7 @@ export function shareFile(uri: string, type: string) {
 /** Draws the song's story picture into the file at `out` (see Story.kt). */
 export const makeStory = (out: string, cover: string | undefined, tint: string, title: string, artist: string) =>
   Ytdlp.makeStory(out, cover ?? null, tint, title, artist);
+export const makeRecap = (out: string, title: string, minutes: string, about: string, lists: string[][]) => Ytdlp.makeRecap(out, title, minutes, about, lists);
 /** Makes the player usable again after an error. */
 export const prepare = (player: AudioPlaylist) => Ytdlp.prepare(player);
 

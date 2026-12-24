@@ -1,20 +1,48 @@
+import { File, Paths } from 'expo-file-system';
 import { useState } from 'react';
-import { Modal, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { Alert, Modal, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { recap, years } from '@/listening';
+import { makeRecap, shareFile } from '@/online';
 import { C } from '@/playlist-ui';
 import { stepOut } from '@/quiet';
+import { tidy } from '@/share';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const num = (x: number) => x.toLocaleString('en-US');
 const min = (s: number) => `${num(Math.floor(s / 60))} min`;
+/** A video's title as a song's name: without "Artist - " and "(Official Video)". */
+const short = (title: string, artist: string) => tidy({ title, artist }).title.replace(/\s*[([][^)\]]*\b(official|video|audio|lyrics?)\b[^)\]]*[)\]]/gi, '').trim() || title;
+if (__DEV__) {
+  console.assert(short('Pacha - Dream (Official Video)', 'Pacha') === 'Dream', 'recap: short name');
+  console.assert(short('Fields Of Fear (Demo)', 'X') === 'Fields Of Fear (Demo)' && short('[Lyrics]', 'X') === '[Lyrics]', 'recap: other names stay');
+}
 
 /** Your year in music: how long you listened, your top artists and songs, and the month you listened most. */
 export function Recap({ onClose }: { onClose: () => void }) {
   const all = years();
   const [year, setYear] = useState(all[0] ?? String(new Date().getFullYear()));
   const r = recap(year);
+  const [busy, setBusy] = useState(false);
+  const heard = `${num(r.songCount)} ${r.songCount === 1 ? 'song' : 'songs'} from ${num(r.artistCount)} ${r.artistCount === 1 ? 'artist' : 'artists'}`;
+
+  async function picture() {
+    setBusy(true);
+    try {
+      const file = new File(Paths.cache, 'UniPlayer-year.png');
+      const lists = [
+        ['TOP ARTISTS', ...r.artists.map((a) => a.name)],
+        ['TOP SONGS', ...r.songs.slice(0, 5).map((s) => short(s.title, s.artist))],
+      ].filter((l) => l.length > 1);
+      await makeRecap(file.uri, `My ${year} in music`, num(r.minutes), heard, lists);
+      shareFile(file.contentUri, 'image/png');
+    } catch (e) {
+      Alert.alert('Could not make the picture', e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   function share() {
     const lines = [
@@ -51,9 +79,14 @@ export function Recap({ onClose }: { onClose: () => void }) {
             <Text style={styles.close}>✕</Text>
           </Pressable>
           {r.minutes > 0 && (
-            <Pressable onPress={share} style={styles.share} accessibilityRole="button">
-              <Text style={styles.name}>Share</Text>
-            </Pressable>
+            <View style={styles.chips}>
+              <Pressable onPress={share} style={styles.share} accessibilityRole="button" accessibilityLabel="Share as text">
+                <Text style={styles.name}>Text</Text>
+              </Pressable>
+              <Pressable onPress={picture} disabled={busy} style={[styles.share, styles.chipOn]} accessibilityRole="button" accessibilityLabel="Share as a picture for a story">
+                <Text style={styles.name}>{busy ? 'Making it…' : 'Share picture'}</Text>
+              </Pressable>
+            </View>
           )}
         </View>
         <ScrollView contentContainerStyle={styles.page}>
@@ -76,9 +109,7 @@ export function Recap({ onClose }: { onClose: () => void }) {
             <Text style={styles.big}>{num(r.minutes)}</Text>
             <Text style={styles.heroText}>minutes of music</Text>
             {r.songCount > 0 && (
-              <Text style={styles.heroSub}>
-                {num(r.songCount)} {r.songCount === 1 ? 'song' : 'songs'} from {num(r.artistCount)} {r.artistCount === 1 ? 'artist' : 'artists'}
-              </Text>
+              <Text style={styles.heroSub}>{heard}</Text>
             )}
           </View>
           {r.minutes === 0 && <Text style={styles.empty}>Play some music: what you listen to shows up here.</Text>}

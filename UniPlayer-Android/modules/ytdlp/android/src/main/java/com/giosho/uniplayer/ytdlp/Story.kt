@@ -48,26 +48,65 @@ fun writeStory(context: Context, out: File, cover: String?, tint: String, title:
 
   var y = 1250f
   y += drawLines(c, title, 70f, Color.WHITE, true, 2, y) + 24f
-  if (artist.isNotBlank()) drawLines(c, artist, 48f, Color.parseColor("#C9C9D6"), false, 1, y)
+  if (artist.isNotBlank()) drawLines(c, artist, 48f, GREY, false, 1, y)
 
-  // "Listening on UniPlayer" on the app's colour
+  drawLabel(c, "♪  Listening on UniPlayer")
+  save(story, out)
+}
+
+/** A 1080×1920 picture of your year in music. `lists` are up to two columns, each its heading and then its rows.
+ *  Instagram and TikTok cover the top and bottom of a story with their own buttons, so nothing important is there. */
+fun writeRecap(context: Context, out: File, title: String, minutes: String, about: String, lists: List<List<String>>) {
+  val story = Bitmap.createBitmap(1080, 1920, Bitmap.Config.ARGB_8888)
+  val c = Canvas(story)
+  c.drawRect(0f, 0f, 1080f, 1920f, Paint().apply { shader = LinearGradient(0f, 0f, 0f, 1920f, Color.parseColor("#33266B"), Color.parseColor("#0D0D0F"), Shader.TileMode.CLAMP) })
+
+  drawLines(c, title, 52f, Color.WHITE, true, 1, 230f)
+  val logo = BitmapFactory.decodeResource(context.resources, R.drawable.story_logo)
+  c.drawBitmap(logo, null, RectF(330f, 310f, 750f, 730f), Paint(Paint.FILTER_BITMAP_FLAG))
+  drawLines(c, minutes, 190f, Color.WHITE, true, 1, 720f)
+  drawLines(c, "minutes of music", 52f, Color.WHITE, true, 1, 945f)
+  drawLines(c, about, 40f, GREY, false, 1, 1020f)
+
+  val wide = if (lists.size > 1) 430 else 900
+  lists.forEachIndexed { i, list ->
+    val left = 90f + i * 470f
+    list.forEachIndexed { row, text ->
+      val top = if (row == 0) 1130f else 1125f + row * 78f
+      if (row == 0) drawLines(c, text, 38f, Color.parseColor("#A997FF"), true, 1, top, left, wide, Layout.Alignment.ALIGN_NORMAL)
+      else drawLines(c, "$row  $text", 42f, Color.WHITE, false, 1, top, left, wide, Layout.Alignment.ALIGN_NORMAL)
+    }
+  }
+
+  drawLabel(c, "♪  UniPlayer")
+  save(story, out)
+}
+
+private val GREY = Color.parseColor("#C9C9D6")
+
+/** The app's name at the bottom, on its colour. */
+private fun drawLabel(c: Canvas, text: String) {
   val label = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 42f; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER }
-  val text = "♪  Listening on UniPlayer"
   val half = label.measureText(text) / 2 + 48f
-  c.drawRoundRect(RectF(w / 2 - half, 1660f, w / 2 + half, 1760f), 50f, 50f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#7C5CFF") })
-  c.drawText(text, w / 2, 1710f - (label.ascent() + label.descent()) / 2, label)
+  c.drawRoundRect(RectF(540f - half, 1660f, 540f + half, 1760f), 50f, 50f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#7C5CFF") })
+  c.drawText(text, 540f, 1710f - (label.ascent() + label.descent()) / 2, label)
+}
 
+private fun save(story: Bitmap, out: File) {
   out.parentFile?.mkdirs()
   out.outputStream().use { story.compress(Bitmap.CompressFormat.PNG, 100, it) }
 }
 
-/** Centred text, cut with … after `lines` lines; returns its height. */
-private fun drawLines(c: Canvas, text: String, size: Float, colour: Int, bold: Boolean, lines: Int, top: Float): Float {
+/** Text, centred unless told otherwise, cut with … after `lines` lines; returns its height. */
+private fun drawLines(
+  c: Canvas, text: String, size: Float, colour: Int, bold: Boolean, lines: Int, top: Float,
+  left: Float = 90f, wide: Int = 900, align: Layout.Alignment = Layout.Alignment.ALIGN_CENTER,
+): Float {
   val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = colour; textSize = size; if (bold) typeface = Typeface.DEFAULT_BOLD }
-  val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, 900)
-    .setAlignment(Layout.Alignment.ALIGN_CENTER).setMaxLines(lines).setEllipsize(TextUtils.TruncateAt.END).build()
+  val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, wide)
+    .setAlignment(align).setMaxLines(lines).setEllipsize(TextUtils.TruncateAt.END).build()
   c.save()
-  c.translate(90f, top)
+  c.translate(left, top)
   layout.draw(c)
   c.restore()
   return layout.height.toFloat()
